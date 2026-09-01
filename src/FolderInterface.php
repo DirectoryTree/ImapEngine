@@ -87,7 +87,7 @@ interface FolderInterface
      *
      * @return array<int, string>
      */
-    public function expunge(): array;
+    public function expunge(array|int|null $uids = null): array;
 
     /**
      * Delete the current folder.
