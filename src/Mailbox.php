@@ -14,6 +14,7 @@ use Throwable;
 
 class Mailbox implements MailboxInterface
 {
+    use HasCapabilities;
     use HasMailboxFingerprint;
 
     /**
