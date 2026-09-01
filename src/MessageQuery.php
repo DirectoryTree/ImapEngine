@@ -138,7 +138,7 @@ class MessageQuery implements MessageQueryInterface
         return new LazyCollection(function () use ($chunkSize) {
             $this->folder->select();
 
-            $uids = $this->order($this->sortKey ? $this->sort() : $this->search());
+            $uids = $this->order($this->matchingUids());
 
             foreach ($this->chunkUids($uids, $chunkSize) as $chunk) {
                 // The caller may switch folders between batches.
@@ -174,7 +174,7 @@ class MessageQuery implements MessageQueryInterface
      */
     public function cursorPaginate(int $perPage = 15, Cursor|string|null $cursor = null): CursorPaginator
     {
-        if ($perPage < 1 || $this->sortKey !== null) {
+        if ($perPage < 1 || $this->sortCriteria) {
             throw new InvalidArgumentException('Cursor pagination requires a positive page size and UID fetch order.');
         }
 
@@ -187,11 +187,11 @@ class MessageQuery implements MessageQueryInterface
         $status = $this->folder->status();
         $uidValidity = (int) $status['UIDVALIDITY'];
 
-        $cursor?->assertMatches($mailbox, $folder, $uidValidity, $this->fetchOrder->value);
+        $cursor?->assertMatches($mailbox, $folder, $uidValidity, $this->uidOrder->value);
 
         $maxUid = $cursor?->maxUid ?? (int) $status['UIDNEXT'] - 1;
-        $from = $this->fetchOrder->value === 'asc' ? ($cursor?->uid ?? 0) + 1 : 1;
-        $to = $this->fetchOrder->value === 'desc' ? ($cursor?->uid ?? $maxUid + 1) - 1 : $maxUid;
+        $from = $this->uidOrder->value === 'asc' ? ($cursor?->uid ?? 0) + 1 : 1;
+        $to = $this->uidOrder?->value === 'desc' ? ($cursor?->uid ?? $maxUid + 1) - 1 : $maxUid;
 
         if ($from > $to) {
             return new CursorPaginator(new MessageCollection);
@@ -212,7 +212,7 @@ class MessageQuery implements MessageQueryInterface
             uid: (int) $selected->last(),
             maxUid: $maxUid,
             uidValidity: $uidValidity,
-            direction: $this->fetchOrder->value,
+            direction: $this->uidOrder->value,
         ) : null;
 
         // The cursor advances past the selected UIDs even if some disappear during FETCH.
@@ -429,14 +429,11 @@ class MessageQuery implements MessageQueryInterface
      */
     protected function order(Collection $uids): Collection
     {
-        // Only apply client-side sorting when not using server-side sorting.
-        // When sortKey is set, the IMAP SORT command already returns UIDs
-        // in the correct order, so we should preserve that order.
-        if ($this->sortKey) {
+        if ($this->sortCriteria) {
             return $uids;
         }
 
-        return match ($this->fetchOrder) {
+        return match ($this->uidOrder) {
             SortDirection::Ascending => $uids->sort(SORT_NUMERIC),
             SortDirection::Descending => $uids->sortDesc(SORT_NUMERIC),
         };
@@ -470,7 +467,7 @@ class MessageQuery implements MessageQueryInterface
      */
     protected function matchingUids(): Collection
     {
-        return $this->sortKey ? $this->sort() : $this->search();
+        return $this->sortCriteria ? $this->sort() : $this->search();
     }
 
     /**
@@ -509,8 +506,7 @@ class MessageQuery implements MessageQueryInterface
         }
 
         $response = $this->connection()->sort(
-            $this->sortKey,
-            $this->sortDirection->value,
+            $this->sortCriteria,
             $this->query->compile()->toSortTokens()
         );
 
