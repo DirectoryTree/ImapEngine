@@ -46,7 +46,7 @@ class FakeMessageQuery implements MessageQueryInterface
     public function uids(): Collection
     {
         return $this->get()->toBase()
-            ->sortBy(fn (MessageInterface $message) => $message->uid(), SORT_NUMERIC, $this->fetchOrder === 'desc')
+            ->sortBy(fn (MessageInterface $message) => $message->uid(), SORT_NUMERIC, $this->fetchOrder->value === 'desc')
             ->forPage($this->page, $this->limit)
             ->values()
             ->map(fn (MessageInterface $message) => $message->uid());
@@ -140,7 +140,7 @@ class FakeMessageQuery implements MessageQueryInterface
     {
         return new LazyCollection(function () {
             yield from $this->get()
-                ->sortBy(fn (MessageInterface $message) => $message->uid(), SORT_NUMERIC, $this->fetchOrder === 'desc')
+                ->sortBy(fn (MessageInterface $message) => $message->uid(), SORT_NUMERIC, $this->fetchOrder->value === 'desc')
                 ->values();
         });
     }
@@ -170,15 +170,15 @@ class FakeMessageQuery implements MessageQueryInterface
         $folder = $this->folder->path();
         $uidValidity = (int) ($this->folder->status()['UIDVALIDITY'] ?? 1);
 
-        $cursor?->assertMatches($mailbox, $folder, $uidValidity, $this->fetchOrder);
+        $cursor?->assertMatches($mailbox, $folder, $uidValidity, $this->fetchOrder->value);
 
         $messages = $this->get();
         $maxUid = $cursor?->maxUid ?? (int) $messages->max(fn (MessageInterface $message) => $message->uid());
-        $boundary = $cursor?->uid ?? ($this->fetchOrder === 'asc' ? 0 : $maxUid + 1);
+        $boundary = $cursor?->uid ?? ($this->fetchOrder->value === 'asc' ? 0 : $maxUid + 1);
 
         $messages = $messages->filter(fn (MessageInterface $message) => $message->uid() <= $maxUid && (
-            $this->fetchOrder === 'asc' ? $message->uid() > $boundary : $message->uid() < $boundary
-        ))->sortBy(fn (MessageInterface $message) => $message->uid(), SORT_NUMERIC, $this->fetchOrder === 'desc')->values();
+            $this->fetchOrder->value === 'asc' ? $message->uid() > $boundary : $message->uid() < $boundary
+        ))->sortBy(fn (MessageInterface $message) => $message->uid(), SORT_NUMERIC, $this->fetchOrder->value === 'desc')->values();
 
         $selected = $messages->take($perPage);
 
@@ -188,7 +188,7 @@ class FakeMessageQuery implements MessageQueryInterface
             uid: $selected->last()->uid(),
             maxUid: $maxUid,
             uidValidity: $uidValidity,
-            direction: $this->fetchOrder,
+            direction: $this->fetchOrder->value,
         ) : null;
 
         return new CursorPaginator($selected, $next);

@@ -12,6 +12,7 @@ use DirectoryTree\ImapEngine\Connection\Responses\UntaggedResponse;
 use DirectoryTree\ImapEngine\Connection\Tokens\Token;
 use DirectoryTree\ImapEngine\Enums\ImapFetchIdentifier;
 use DirectoryTree\ImapEngine\Enums\ImapFlag;
+use DirectoryTree\ImapEngine\Enums\SortDirection;
 use DirectoryTree\ImapEngine\Exceptions\ImapCapabilityException;
 use DirectoryTree\ImapEngine\Exceptions\ImapCommandException;
 use DirectoryTree\ImapEngine\MessageData\FetchItem;
@@ -186,11 +187,11 @@ class MessageQuery implements MessageQueryInterface
         $status = $this->folder->status();
         $uidValidity = (int) $status['UIDVALIDITY'];
 
-        $cursor?->assertMatches($mailbox, $folder, $uidValidity, $this->fetchOrder);
+        $cursor?->assertMatches($mailbox, $folder, $uidValidity, $this->fetchOrder->value);
 
         $maxUid = $cursor?->maxUid ?? (int) $status['UIDNEXT'] - 1;
-        $from = $this->fetchOrder === 'asc' ? ($cursor?->uid ?? 0) + 1 : 1;
-        $to = $this->fetchOrder === 'desc' ? ($cursor?->uid ?? $maxUid + 1) - 1 : $maxUid;
+        $from = $this->fetchOrder->value === 'asc' ? ($cursor?->uid ?? 0) + 1 : 1;
+        $to = $this->fetchOrder->value === 'desc' ? ($cursor?->uid ?? $maxUid + 1) - 1 : $maxUid;
 
         if ($from > $to) {
             return new CursorPaginator(new MessageCollection);
@@ -211,7 +212,7 @@ class MessageQuery implements MessageQueryInterface
             uid: (int) $selected->last(),
             maxUid: $maxUid,
             uidValidity: $uidValidity,
-            direction: $this->fetchOrder,
+            direction: $this->fetchOrder->value,
         ) : null;
 
         // The cursor advances past the selected UIDs even if some disappear during FETCH.
@@ -436,8 +437,8 @@ class MessageQuery implements MessageQueryInterface
         }
 
         return match ($this->fetchOrder) {
-            'asc' => $uids->sort(SORT_NUMERIC),
-            'desc' => $uids->sortDesc(SORT_NUMERIC),
+            SortDirection::Ascending => $uids->sort(SORT_NUMERIC),
+            SortDirection::Descending => $uids->sortDesc(SORT_NUMERIC),
         };
     }
 
@@ -509,7 +510,7 @@ class MessageQuery implements MessageQueryInterface
 
         $response = $this->connection()->sort(
             $this->sortKey,
-            $this->sortDirection,
+            $this->sortDirection->value,
             $this->query->compile()->toSortTokens()
         );
 
