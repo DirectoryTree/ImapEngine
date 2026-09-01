@@ -39,7 +39,9 @@ class MessageQuery implements MessageQueryInterface
     public function __construct(
         protected FolderInterface $folder,
         protected ImapQueryBuilder $query,
-    ) {}
+    ) {
+        $this->ordering = new UidOrder(SortDirection::Descending);
+    }
 
     /**
      * Count all available messages matching the current search criteria.
@@ -429,7 +431,7 @@ class MessageQuery implements MessageQueryInterface
      */
     protected function order(Collection $uids): Collection
     {
-        if ($this->sortCriteria) {
+        if ($this->ordering instanceof ImapSort) {
             return $uids;
         }
 
@@ -467,7 +469,10 @@ class MessageQuery implements MessageQueryInterface
      */
     protected function matchingUids(): Collection
     {
-        return $this->sortCriteria ? $this->sort() : $this->search();
+        return match (true) {
+            $this->ordering instanceof UidOrder => $this->search(),
+            $this->ordering instanceof ImapSort => $this->sort($this->ordering),
+        };
     }
 
     /**
@@ -493,7 +498,7 @@ class MessageQuery implements MessageQueryInterface
     /**
      * Execute an IMAP UID SORT request using RFC 5256.
      */
-    protected function sort(): Collection
+    protected function sort(ImapSort $sort): Collection
     {
         if (! in_array('SORT', $this->folder->mailbox()->capabilities())) {
             throw new ImapCapabilityException(
@@ -506,7 +511,7 @@ class MessageQuery implements MessageQueryInterface
         }
 
         $response = $this->connection()->sort(
-            $this->sortCriteria,
+            $sort,
             $this->query->compile()->toSortTokens()
         );
 
