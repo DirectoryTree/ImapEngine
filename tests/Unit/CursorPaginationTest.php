@@ -12,7 +12,7 @@ use DirectoryTree\ImapEngine\MessageQuery;
 use DirectoryTree\ImapEngine\Pagination\Cursor;
 
 it('resumes from selected UIDs despite deleted messages and later arrivals', function (string $order, int $deleted) {
-    $ascending = $order === 'oldest';
+    $ascending = $order === 'asc';
     $selected = $ascending ? [1, 2] : [25, 14];
     $remaining = $ascending ? [14, 25] : [2, 1];
     $fetched = array_slice($selected, 0, 2 - $deleted);
@@ -39,7 +39,7 @@ it('resumes from selected UIDs despite deleted messages and later arrivals', fun
     $mailbox = Mailbox::make();
     $mailbox->connect(new ImapConnection($stream));
     $query = new MessageQuery(new Folder($mailbox, 'INBOX'), new ImapQueryBuilder);
-    $first = $query->withFlags()->{$order}()->cursorPaginate(2);
+    $first = $query->withFlags()->orderByUid($order)->cursorPaginate(2);
 
     expect($first->items()->map(fn (MessageInterface $message) => $message->uid())->all())->toBe($fetched)
         ->and($first->hasMorePages())->toBeTrue()
@@ -48,7 +48,7 @@ it('resumes from selected UIDs despite deleted messages and later arrivals', fun
 
     $saved = $first->nextCursor()->encode();
     $restored = new MessageQuery(new Folder($mailbox, 'INBOX'), new ImapQueryBuilder);
-    $second = $restored->withFlags()->{$order}()->cursorPaginate(2, $saved);
+    $second = $restored->withFlags()->orderByUid($order)->cursorPaginate(2, $saved);
 
     expect($second->items()->map(fn (MessageInterface $message) => $message->uid())->all())->toBe($remaining)
         ->and($second->hasMorePages())->toBeFalse()
@@ -58,7 +58,7 @@ it('resumes from selected UIDs despite deleted messages and later arrivals', fun
     $stream->assertWritten('TAG6 UID SEARCH UID '.($ascending ? '3:25' : '1:13'));
     $stream->assertWritten('TAG4 UID FETCH '.($ascending ? '1:2' : '25,14').' (FLAGS)');
     $stream->assertNotWritten('TAG8');
-})->with(['oldest', 'newest'])->with([0, 1, 2]);
+})->with(['asc', 'desc'])->with([0, 1, 2]);
 
 it('respects filters and content options without modifying the original query', function () {
     $stream = new FakeStream;
@@ -227,12 +227,12 @@ it('does not search an empty UID range', function (string $order) {
     $mailbox = Mailbox::make();
     $mailbox->connect(new ImapConnection($stream));
     $query = new MessageQuery(new Folder($mailbox, 'INBOX'), new ImapQueryBuilder);
-    $page = $query->{$order}()->cursorPaginate();
+    $page = $query->orderByUid($order)->cursorPaginate();
 
     expect($page->items())->toBeEmpty()
         ->and($page->nextCursor())->toBeNull();
     $stream->assertNotWritten('UID SEARCH');
-})->with(['oldest', 'newest']);
+})->with(['asc', 'desc']);
 
 it('rejects non-UID sorting and invalid page sizes before connecting', function (int $perPage, bool $sort) {
     $query = new MessageQuery(new Folder(new Mailbox, 'INBOX'), new ImapQueryBuilder);

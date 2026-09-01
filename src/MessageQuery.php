@@ -118,7 +118,7 @@ class MessageQuery implements MessageQueryInterface
      */
     public function chunk(callable $callback, int $chunkSize = 10, int $startChunk = 1): void
     {
-        $uids = $this->order($this->search());
+        $uids = $this->order($this->matchingUids());
         $total = $uids->count();
 
         foreach ($this->chunkUids($uids, $chunkSize, $startChunk) as $page => $chunk) {
@@ -176,7 +176,7 @@ class MessageQuery implements MessageQueryInterface
      */
     public function cursorPaginate(int $perPage = 15, Cursor|string|null $cursor = null): CursorPaginator
     {
-        if ($perPage < 1 || $this->sortCriteria) {
+        if ($perPage < 1 || ! $this->ordering instanceof UidOrder) {
             throw new InvalidArgumentException('Cursor pagination requires a positive page size and UID fetch order.');
         }
 
@@ -189,11 +189,11 @@ class MessageQuery implements MessageQueryInterface
         $status = $this->folder->status();
         $uidValidity = (int) $status['UIDVALIDITY'];
 
-        $cursor?->assertMatches($mailbox, $folder, $uidValidity, $this->uidOrder->value);
+        $cursor?->assertMatches($mailbox, $folder, $uidValidity, $this->ordering->direction->value);
 
         $maxUid = $cursor?->maxUid ?? (int) $status['UIDNEXT'] - 1;
-        $from = $this->uidOrder->value === 'asc' ? ($cursor?->uid ?? 0) + 1 : 1;
-        $to = $this->uidOrder?->value === 'desc' ? ($cursor?->uid ?? $maxUid + 1) - 1 : $maxUid;
+        $from = $this->ordering->direction === SortDirection::Ascending ? ($cursor?->uid ?? 0) + 1 : 1;
+        $to = $this->ordering->direction === SortDirection::Descending ? ($cursor?->uid ?? $maxUid + 1) - 1 : $maxUid;
 
         if ($from > $to) {
             return new CursorPaginator(new MessageCollection);
@@ -214,7 +214,7 @@ class MessageQuery implements MessageQueryInterface
             uid: (int) $selected->last(),
             maxUid: $maxUid,
             uidValidity: $uidValidity,
-            direction: $this->uidOrder->value,
+            direction: $this->ordering->direction->value,
         ) : null;
 
         // The cursor advances past the selected UIDs even if some disappear during FETCH.
@@ -435,7 +435,7 @@ class MessageQuery implements MessageQueryInterface
             return $uids;
         }
 
-        return match ($this->uidOrder) {
+        return match ($this->ordering->direction) {
             SortDirection::Ascending => $uids->sort(SORT_NUMERIC),
             SortDirection::Descending => $uids->sortDesc(SORT_NUMERIC),
         };
@@ -457,11 +457,17 @@ class MessageQuery implements MessageQueryInterface
             ])->all();
         }
 
-        return $this->connection()->fetch($fetch, $uids->all())->mapWithKeys(function (UntaggedResponse $response) {
+        $fetched = $this->connection()->fetch($fetch, $uids->all())->mapWithKeys(function (UntaggedResponse $response) {
             $data = FetchedMessageData::fromResponse($response);
 
             return [$data->uid() => $data];
-        })->all();
+        });
+
+        return $uids
+            ->map(fn (string|int $uid) => $fetched->get($uid))
+            ->filter()
+            ->mapWithKeys(fn (FetchedMessageData $data) => [$data->uid() => $data])
+            ->all();
     }
 
     /**
@@ -500,7 +506,11 @@ class MessageQuery implements MessageQueryInterface
      */
     protected function sort(ImapSort $sort): Collection
     {
-        if (! in_array('SORT', $this->folder->mailbox()->capabilities())) {
+        $supportsSort = collect($this->folder->mailbox()->capabilities())->contains(
+            fn (string $capability) => str_starts_with(strtoupper($capability), 'SORT')
+        );
+
+        if (! $supportsSort) {
             throw new ImapCapabilityException(
                 'Unable to sort messages. IMAP server does not support SORT capability.'
             );

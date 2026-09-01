@@ -1,6 +1,8 @@
 <?php
 
 use DirectoryTree\ImapEngine\Collections\MessageCollection;
+use DirectoryTree\ImapEngine\Enums\ImapSortKey;
+use DirectoryTree\ImapEngine\Enums\SortDirection;
 use DirectoryTree\ImapEngine\Exceptions\Exception;
 use DirectoryTree\ImapEngine\Testing\FakeFolder;
 use DirectoryTree\ImapEngine\Testing\FakeMailbox;
@@ -39,7 +41,7 @@ test('it returns UIDs in the requested order and page', function () {
         new FakeMessage(1),
     ]);
 
-    $query = $folder->messages()->newest()->limit(2, 2);
+    $query = $folder->messages()->orderByUid('desc')->limit(2, 2);
 
     expect($query->uids()->all())->toBe([1]);
 });
@@ -51,14 +53,56 @@ test('it iterates lazily in the requested UID order', function (string $order, a
         new FakeMessage(1),
     ]);
 
-    $messages = $folder->messages()->{$order}()->lazy(2)
+    $messages = $folder->messages()->orderByUid($order)->lazy(2)
         ->map(fn (FakeMessage $message) => $message->uid());
 
     expect($messages->all())->toBe($uids);
 })->with([
-    ['oldest', [1, 2, 10]],
-    ['newest', [10, 2, 1]],
+    ['asc', [1, 2, 10]],
+    ['desc', [10, 2, 1]],
 ]);
+
+test('it orders messages by uid', function () {
+    $folder = new FakeFolder('INBOX', messages: [
+        new FakeMessage(2),
+        new FakeMessage(1),
+        new FakeMessage(3),
+    ]);
+
+    $query = new FakeMessageQuery($folder);
+
+    $ascending = $query
+        ->orderByUid()
+        ->get()
+        ->map(fn (FakeMessage $message) => $message->uid())
+        ->all();
+
+    $descending = $query
+        ->orderByUid(SortDirection::Descending)
+        ->get()
+        ->map(fn (FakeMessage $message) => $message->uid())
+        ->all();
+
+    expect($ascending)->toBe([1, 2, 3])
+        ->and($descending)->toBe([3, 2, 1]);
+});
+
+test('it applies server sort criteria', function () {
+    $folder = new FakeFolder('INBOX', messages: [
+        new FakeMessage(1, contents: "Subject: Zebra\r\n\r\n"),
+        new FakeMessage(2, contents: "Subject: Apple\r\n\r\n"),
+    ]);
+
+    $query = new FakeMessageQuery($folder);
+
+    $uids = $query
+        ->sortBy(ImapSortKey::Subject)
+        ->get()
+        ->map(fn (FakeMessage $message) => $message->uid())
+        ->all();
+
+    expect($uids)->toBe([2, 1]);
+});
 
 test('it counts messages correctly', function () {
     $folder = new FakeFolder('INBOX', messages: [
@@ -96,7 +140,7 @@ test('it returns first message', function () {
     $first = $query->first();
 
     expect($first)->toBeInstanceOf(FakeMessage::class);
-    expect($first->uid())->toBe(1);
+    expect($first->uid())->toBe(2);
 });
 
 test('it returns null when no messages exist for first()', function () {
@@ -238,8 +282,8 @@ test('each breaks when callback returns false', function () {
         }
     }, 2); // Use chunk size of 2
 
-    // Should process messages 1, 2, and 3, then break
-    expect($processedUids)->toBe([1, 2, 3]);
+    // Should process messages 5, 4, and 3, then break
+    expect($processedUids)->toBe([5, 4, 3]);
 });
 
 test('chunk breaks when callback returns false', function () {
@@ -283,7 +327,7 @@ test('each processes all messages when callback never returns false', function (
     });
 
     // Should process all messages
-    expect($processedUids)->toBe([1, 2, 3]);
+    expect($processedUids)->toBe([3, 2, 1]);
 });
 
 test('chunk processes all chunks when callback never returns false', function () {
@@ -317,14 +361,14 @@ it('requires a mailbox for cursor pagination', function () {
 it('resumes cursor pagination through the fake query', function (string $order) {
     $folder = new FakeFolder('INBOX', messages: [new FakeMessage(1), new FakeMessage(2), new FakeMessage(3), new FakeMessage(4)], mailbox: new FakeMailbox);
     $query = new FakeMessageQuery($folder);
-    $first = $query->{$order}()->cursorPaginate(2);
+    $first = $query->orderByUid($order)->cursorPaginate(2);
 
     $folder->setMessages([new FakeMessage(1), new FakeMessage(3), new FakeMessage(4), new FakeMessage(5)]);
-    $second = (new FakeMessageQuery($folder))->{$order}()->cursorPaginate(2, $first->nextCursor()->encode());
+    $second = (new FakeMessageQuery($folder))->orderByUid($order)->cursorPaginate(2, $first->nextCursor()->encode());
 
     expect($first->items()->map(fn (FakeMessage $message) => $message->uid())->all())
-        ->toBe($order === 'oldest' ? [1, 2] : [4, 3])
+        ->toBe($order === 'asc' ? [1, 2] : [4, 3])
         ->and($second->items()->map(fn (FakeMessage $message) => $message->uid())->all())
-        ->toBe($order === 'oldest' ? [3, 4] : [1])
+        ->toBe($order === 'asc' ? [3, 4] : [1])
         ->and($second->hasMorePages())->toBeFalse();
-})->with(['oldest', 'newest']);
+})->with(['asc', 'desc']);
