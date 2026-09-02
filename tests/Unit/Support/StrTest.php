@@ -51,6 +51,10 @@ test('flags validates each flag before formatting', function () {
         ->toThrow(InvalidArgumentException::class);
 });
 
+test('parse sequence set expands values and ranges', function () {
+    expect(Str::parseSequenceSet('1:3,7,10:8'))->toBe([1, 2, 3, 7, 10, 9, 8]);
+});
+
 test('credentials', function () {
     expect(Str::credentials('foo', 'bar'))->toBe('dXNlcj1mb28BYXV0aD1CZWFyZXIgYmFyAQE=');
 });
