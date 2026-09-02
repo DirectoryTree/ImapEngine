@@ -516,10 +516,7 @@ class MessageQuery implements MessageQueryInterface
             $this->query->all();
         }
 
-        $response = $this->connection()->sort(
-            $sort,
-            $this->query->compile()->toSortTokens()
-        );
+        $response = $this->connection()->sort($sort, $this->query->compile()->toSortTokens());
 
         return new Collection(array_map(
             fn (Token $token) => $token->value,
