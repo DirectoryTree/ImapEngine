@@ -13,8 +13,8 @@ use DirectoryTree\ImapEngine\Connection\Tokens\Literal;
 use DirectoryTree\ImapEngine\Connection\Tokens\Number;
 use DirectoryTree\ImapEngine\Connection\Wheres\BasicWhere;
 use DirectoryTree\ImapEngine\Connection\Wheres\NestedWhere;
-use DirectoryTree\ImapEngine\Enums\ImapFetchIdentifier;
 use DirectoryTree\ImapEngine\Enums\ImapFlag;
+use DirectoryTree\ImapEngine\Enums\ImapIdentifier;
 use DirectoryTree\ImapEngine\Enums\ImapSortKey;
 use DirectoryTree\ImapEngine\Enums\SortDirection;
 use DirectoryTree\ImapEngine\Exceptions\ImapCapabilityException;
@@ -145,7 +145,7 @@ test('find resolves the uid from fetched attributes regardless of their order', 
     $mailbox->connect(new ImapConnection($stream));
 
     $query = new MessageQuery(new Folder($mailbox, 'INBOX'), new ImapQueryBuilder);
-    $message = $query->find(1, ImapFetchIdentifier::MessageNumber);
+    $message = $query->find(1, ImapIdentifier::MessageNumber);
 
     $stream->assertWritten('TAG2 FETCH 1 (UID)');
     expect($message->uid())->toBe(42);
@@ -1703,7 +1703,7 @@ test('fetch extracts fields without stringifying literals or nested lists', func
     {
         public ResponseCollection $responses;
 
-        public function fetch(array|string $items, array|int $from, mixed $to = null, ImapFetchIdentifier $identifier = ImapFetchIdentifier::Uid): ResponseCollection
+        public function fetch(array|string $items, array|int $from, mixed $to = null, ImapIdentifier $identifier = ImapIdentifier::Uid): ResponseCollection
         {
             return $this->responses;
         }
