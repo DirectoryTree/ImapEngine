@@ -195,14 +195,17 @@ class Mailbox implements MailboxInterface
      */
     protected function authenticate(): void
     {
-        $username = $this->config('username');
-        $password = $this->config('password');
-
-        match ($this->config('authentication')) {
-            'external' => $this->connection->authenticate($username, mechanism: ImapAuthMechanism::External),
-            'oauth' => $this->connection->authenticate($username, $password),
-            default => $this->connection->login($username, $password),
-        };
+        if ($this->config('authentication') === 'oauth') {
+            $this->connection->authenticate(new Authentication\XOAuth2(
+                $this->config('username'),
+                $this->config('password'),
+            ));
+        } else {
+            $this->connection->login(
+                $this->config('username'),
+                $this->config('password'),
+            );
+        }
     }
 
     /**

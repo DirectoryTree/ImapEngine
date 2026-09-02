@@ -90,6 +90,7 @@ test('literal preserves strings that cannot be sent as quoted ASCII', function (
 })->with([
     ["hello\nworld", 11],
     ["hello\rworld", 11],
+    ["hello\r\nworld", 12],
     ["hello\tworld", 11],
     ['café', 5],
 ]);
