@@ -372,3 +372,12 @@ it('resumes cursor pagination through the fake query', function (string $order) 
         ->toBe($order === 'asc' ? [3, 4] : [1])
         ->and($second->hasMorePages())->toBeFalse();
 })->with(['asc', 'desc']);
+
+test('fake synchronization also returns no changes for an empty uid set', function () {
+    $folder = new FakeFolder('INBOX', messages: [new FakeMessage(7)]);
+
+    $result = $folder->messages()->changesSince(0, [], vanished: true);
+
+    expect($result->messages())->toBe([]);
+    expect($result->vanishedUids())->toBe([]);
+});
