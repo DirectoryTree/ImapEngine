@@ -14,7 +14,7 @@ use DirectoryTree\ImapEngine\Enums\SortDirection;
 use DirectoryTree\ImapEngine\Exceptions\ImapCapabilityException;
 use DirectoryTree\ImapEngine\Exceptions\ImapCommandException;
 use DirectoryTree\ImapEngine\Fetch\ChangedSince;
-use DirectoryTree\ImapEngine\MessageData\FetchItem;
+use DirectoryTree\ImapEngine\MessageData\FetchItemInterface;
 use DirectoryTree\ImapEngine\Pagination\Cursor;
 use DirectoryTree\ImapEngine\Pagination\CursorPaginator;
 use DirectoryTree\ImapEngine\Pagination\LengthAwarePaginator;
@@ -101,8 +101,8 @@ class MessageQuery implements MessageQueryInterface
 
         $mailbox = $this->folder->mailbox();
 
-        $supported = $mailbox->hasCapability($capability)
-            || ($capability === 'CONDSTORE' && $mailbox->hasCapability('QRESYNC'));
+        $supported = $mailbox->capabilities()->supports($capability)
+            || ($capability === 'CONDSTORE' && $mailbox->capabilities()->supports('QRESYNC'));
 
         if (! $supported) {
             throw new ImapCapabilityException(
@@ -110,14 +110,14 @@ class MessageQuery implements MessageQueryInterface
             );
         }
 
-        if ($vanished && ! $mailbox->hasEnabledCapability('QRESYNC')) {
+        if ($vanished && ! $mailbox->capabilities()->enabled('QRESYNC')) {
             throw new ImapCapabilityException(
                 'Enable QRESYNC before selecting a folder to request vanished messages.'
             );
         }
 
         $items = array_map(
-            fn (FetchItem $item) => $item->toImap(),
+            fn (FetchItemInterface $item) => $item->toImap(),
             $this->fetchItems,
         );
 
@@ -473,7 +473,7 @@ class MessageQuery implements MessageQueryInterface
     protected function fetch(Collection $uids): array
     {
         $fetch = array_map(
-            fn (FetchItem $item) => $item->toImap(),
+            fn (FetchItemInterface $item) => $item->toImap(),
             $this->fetchItems,
         );
 
@@ -529,7 +529,7 @@ class MessageQuery implements MessageQueryInterface
      */
     protected function sort(ImapSort $sort): Collection
     {
-        if (! $this->folder->mailbox()->hasCapability('SORT')) {
+        if (! $this->folder->mailbox()->capabilities()->supports('SORT')) {
             throw new ImapCapabilityException(
                 'Unable to sort messages. IMAP server does not support SORT capability.'
             );
