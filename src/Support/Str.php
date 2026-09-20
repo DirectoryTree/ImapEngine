@@ -77,6 +77,18 @@ class Str
     }
 
     /**
+     * Make a quoted IMAP charset name.
+     */
+    public static function charset(string $charset): string
+    {
+        if (preg_match('/[\x00-\x1F\x7F]/', $charset)) {
+            throw new InvalidArgumentException('Invalid IMAP charset.');
+        }
+
+        return '"'.static::escape($charset).'"';
+    }
+
+    /**
      * Make a parenthesized list of strings or NIL values, preserving literal boundaries.
      *
      * @param  array<string|null>  $values
@@ -139,26 +151,56 @@ class Str
 
     /**
      * Make an IMAP sequence set.
+     *
+     * @see https://www.rfc-editor.org/rfc/rfc9051.html#section-9
      */
     public static function set(int|string|array $from, int|float|string|null $to = null): string
     {
         if (is_array($from)) {
+            // Compression can omit intermediate values, so validate each one first.
             foreach ($from as $value) {
-                static::set($value);
-            }
-
-            $set = static::toSequenceSet($from);
-        } else {
-            $set = (string) $from;
-
-            if (! is_null($to)) {
-                $set .= ':'.($to === INF ? '*' : $to);
+                static::assertValidSequenceSet((string) $value);
             }
         }
 
-        Assert::isValidSequenceSet($set);
+        $set = match (true) {
+            is_array($from) => static::toSequenceSet($from),
+            is_null($to) => (string) $from,
+            $to == INF => $from.':*',
+            default => $from.':'.$to,
+        };
+
+        static::assertValidSequenceSet($set);
 
         return $set;
+    }
+
+    /**
+     * Assert that a sequence set can be sent as an IMAP command argument.
+     */
+    protected static function assertValidSequenceSet(string $set): void
+    {
+        if ($set === '$') {
+            return;
+        }
+
+        foreach (explode(',', $set) as $sequence) {
+            if (! preg_match('/\A(?:[1-9][0-9]*|\*)(?::(?:[1-9][0-9]*|\*))?\z/', $sequence)) {
+                throw new InvalidArgumentException('Invalid IMAP sequence set.');
+            }
+
+            foreach (explode(':', $sequence) as $number) {
+                if ($number === '*') {
+                    continue;
+                }
+
+                $digits = strlen($number);
+
+                if ($digits > 10 || ($digits === 10 && strcmp($number, '4294967295') > 0)) {
+                    throw new InvalidArgumentException('Invalid IMAP sequence set.');
+                }
+            }
+        }
     }
 
     /**
