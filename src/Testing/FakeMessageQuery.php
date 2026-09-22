@@ -19,6 +19,7 @@ use DirectoryTree\ImapEngine\Pagination\CursorPaginator;
 use DirectoryTree\ImapEngine\Pagination\LengthAwarePaginator;
 use DirectoryTree\ImapEngine\QueriesMessages;
 use DirectoryTree\ImapEngine\UidOrder;
+use DirectoryTree\ImapEngine\Vanished;
 use Illuminate\Support\Collection;
 use Illuminate\Support\LazyCollection;
 use InvalidArgumentException;
@@ -76,7 +77,14 @@ class FakeMessageQuery implements MessageQueryInterface
             ->values()
             ->all();
 
-        return new FetchResult($messages);
+        $vanishedUids = $vanished
+            ? $this->folder->vanishedSince($modSequence, $uids)
+            : [];
+
+        return new FetchResult(
+            $messages,
+            $vanishedUids ? [new Vanished($vanishedUids, earlier: true)] : [],
+        );
     }
 
     /**
