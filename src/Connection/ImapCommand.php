@@ -2,7 +2,7 @@
 
 namespace DirectoryTree\ImapEngine\Connection;
 
-use DirectoryTree\ImapEngine\Support\Assert;
+use InvalidArgumentException;
 use Stringable;
 
 class ImapCommand implements Stringable
@@ -64,19 +64,24 @@ class ImapCommand implements Stringable
 
         $lines = [];
 
-        Assert::hasNoControlCharacters($this->tag);
-        Assert::hasNoControlCharacters($this->command);
-
-        $line = trim("{$this->tag} {$this->command}");
+        $line = trim(new CommandPart($this->tag).' '.new CommandPart($this->command));
 
         foreach ($this->parts() as $token) {
             if (is_array($token)) {
                 // For tokens provided as arrays, the first element is a placeholder
                 // (for example, "{20}") that signals a literal value will follow.
                 // The second element holds the actual literal content.
+                if (count($token) !== 2 || ! is_string($token[0]) || ! is_string($token[1])) {
+                    throw new InvalidArgumentException('Invalid IMAP literal token.');
+                }
+
                 [$length, $literal] = $token;
 
-                Assert::hasNoControlCharacters($length);
+                $length = (string) new CommandPart($length);
+
+                if (! preg_match('/\A\(?\{\d+\+?\}\z/', $length)) {
+                    throw new InvalidArgumentException('Invalid IMAP literal marker.');
+                }
 
                 $lines[] = new ImapCommandLine(
                     value: $line.$length,
@@ -85,9 +90,7 @@ class ImapCommand implements Stringable
 
                 $line = $literal;
             } else {
-                Assert::hasNoControlCharacters($token);
-
-                $line .= $token;
+                $line .= new CommandPart($token);
             }
         }
 
@@ -130,7 +133,7 @@ class ImapCommand implements Stringable
         return new static($this->tag, $this->command, array_map(
             function (mixed $token) {
                 return is_array($token)
-                    ? array_map(fn () => '[redacted]', $token)
+                    ? [$token[0], '[redacted]']
                     : '[redacted]';
             }, $this->tokens)
         );
