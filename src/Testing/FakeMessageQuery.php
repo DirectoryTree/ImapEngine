@@ -72,6 +72,10 @@ class FakeMessageQuery implements MessageQueryInterface
             return new FetchResult;
         }
 
+        if ($modSequence < 0) {
+            throw new InvalidArgumentException('Invalid IMAP modification sequence.');
+        }
+
         $capability = $vanished ? 'QRESYNC' : 'CONDSTORE';
 
         $mailbox = $this->folder->mailbox();
