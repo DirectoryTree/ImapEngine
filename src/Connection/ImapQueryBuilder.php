@@ -379,6 +379,16 @@ class ImapQueryBuilder
     }
 
     /**
+     * Get the criteria as command tokens without a charset clause.
+     *
+     * @return list<ImapCommandArgument>
+     */
+    public function toTokens(): array
+    {
+        return [$this->compile()->criteria()];
+    }
+
+    /**
      * Compile the criteria and charset for rendering, SEARCH, and SORT.
      *
      * Override this method to customize all three, including nested queries.

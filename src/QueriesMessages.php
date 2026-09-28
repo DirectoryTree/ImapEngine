@@ -8,8 +8,8 @@ use DirectoryTree\ImapEngine\Enums\SortDirection;
 use DirectoryTree\ImapEngine\MessageData\FetchItemInterface;
 use DirectoryTree\ImapEngine\Support\ForwardsCalls;
 use DirectoryTree\ImapEngine\Support\Str;
-use Illuminate\Support\Traits\Conditionable;
 use Generator;
+use Illuminate\Support\Traits\Conditionable;
 
 trait QueriesMessages
 {
@@ -45,7 +45,7 @@ trait QueriesMessages
     /**
      * The methods that should be returned from query builder.
      */
-    protected array $passthru = ['toimap', 'compile', 'getwheres', 'isempty'];
+    protected array $passthru = ['toimap', 'totokens', 'compile', 'getwheres', 'isempty'];
 
     /**
      * Handle dynamic method calls into the query builder.
