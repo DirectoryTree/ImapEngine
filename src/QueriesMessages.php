@@ -9,6 +9,7 @@ use DirectoryTree\ImapEngine\MessageData\FetchItemInterface;
 use DirectoryTree\ImapEngine\Support\ForwardsCalls;
 use DirectoryTree\ImapEngine\Support\Str;
 use Illuminate\Support\Traits\Conditionable;
+use Generator;
 
 trait QueriesMessages
 {
@@ -177,6 +178,14 @@ trait QueriesMessages
         }
 
         return $this;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function cursor(int $chunkSize = 10): Generator
+    {
+        yield from $this->lazy($chunkSize);
     }
 
     /**
