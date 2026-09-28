@@ -26,12 +26,12 @@ beforeEach(function () {
 
 test('uid rejects command injection through the public query API', function (int|string|array $uid) {
     $folder = folder();
-    $id = $folder->messages()->append(new DraftMessage(from: 'foo@example.com', text: 'Original message'));
+    $id = $folder->messages()->append(new DraftMessage(from: 'foo@example.com', text: 'Original message'))->uid();
 
-    expect(fn () => $folder->messages()->uid($uid)->withHeaders()->withBody()->get())
+    expect(fn () => $folder->messages()->uid($uid)->with(MessageData::headers()->peek(), MessageData::text()->peek())->get())
         ->toThrow(InvalidArgumentException::class);
 
-    expect($folder->messages()->uid($id)->withHeaders()->withBody()->firstOrFail()->text())->toBe('Original message');
+    expect($folder->messages()->uid($id)->with(MessageData::headers()->peek(), MessageData::text()->peek())->firstOrFail()->text())->toBe('Original message');
     expect($folder->messages()->count())->toBe(1);
 })->with([
     ["1\r\nX1 SELECT Secret\r\nX2 NOOP"],
@@ -41,14 +41,14 @@ test('uid rejects command injection through the public query API', function (int
 
 test('flag rejects command injection through the public message APIs', function (bool $query) {
     $folder = folder();
-    $id = $folder->messages()->append(new DraftMessage(from: 'foo@example.com', text: 'Original message'));
+    $id = $folder->messages()->append(new DraftMessage(from: 'foo@example.com', text: 'Original message'))->uid();
     $target = $query ? $folder->messages()->uid($id) : $folder->messages()->findOrFail($id);
 
     expect(fn () => $target->flag("Seen2)\r\nX1 UID STORE 1:* +FLAGS.SILENT (\\Deleted)\r\nX2 EXPUNGE\r\nX3 NOOP (", '+'))
         ->toThrow(InvalidArgumentException::class);
 
     expect($folder->messages()->count())->toBe(1);
-    expect($folder->messages()->findOrFail($id)->flags())->not->toContain('\\Deleted');
+    expect($folder->messages()->with(MessageData::flags())->findOrFail($id)->flags())->not->toContain('\\Deleted');
 })->with([false, true]);
 
 test('append rejects injected flags through the public query API', function () {
@@ -60,6 +60,19 @@ test('append rejects injected flags through the public query API', function () {
     ))->toThrow(InvalidArgumentException::class);
 
     expect($folder->messages()->count())->toBe(0);
+});
+
+test('it fetches partial body sections and hydrates partial query data', function (): void {
+    $folder = folder();
+    $uid = $folder->messages()->append(
+        "From: foo@example.com\r\nSubject: Partial body\r\nContent-Type: text/plain\r\n\r\nabcdefghij",
+    )->uid();
+
+    $message = $folder->messages()->with(MessageData::text()->partial(2, 4)->peek())->findOrFail($uid);
+
+    expect($message->data()->get('BODY[TEXT]<2>'))->toBe('cdef')
+        ->and($message->bodyPart('TEXT', offset: 7, length: 100))->toStartWith('hij')
+        ->and($message->bodyPart('TEXT', offset: 100, length: 5))->toBe('');
 });
 
 test('messages selects folder', function () {
