@@ -13,6 +13,7 @@ use DirectoryTree\ImapEngine\MessageData\FetchItemInterface;
 use DirectoryTree\ImapEngine\Pagination\Cursor;
 use DirectoryTree\ImapEngine\Pagination\CursorPaginator;
 use DirectoryTree\ImapEngine\Pagination\LengthAwarePaginator;
+use Generator;
 use Illuminate\Support\Collection;
 use Illuminate\Support\ItemNotFoundException;
 use Illuminate\Support\LazyCollection;
@@ -124,6 +125,15 @@ interface MessageQueryInterface
      * @return Collection<int, int>
      */
     public function uids(): Collection;
+
+    /**
+     * Yield matching messages with at most the given number per FETCH request.
+     *
+     * The matching UIDs are loaded once. Query pagination is not applied.
+     *
+     * @return Generator<int, MessageInterface>
+     */
+    public function cursor(int $chunkSize = 10): Generator;
 
     /**
      * Get messages changed after the given modification sequence.
