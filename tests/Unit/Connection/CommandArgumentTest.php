@@ -62,3 +62,11 @@ test('flag rejects control characters', function () {
     expect(fn () => CommandArgument::flag("Important\r\nX1 NOOP"))
         ->toThrow(InvalidArgumentException::class);
 });
+
+test('literal preserves control and non-ASCII bytes', function (string $input) {
+    expect(CommandArgument::literal($input))->toBe(['{'.strlen($input).'}', $input]);
+})->with(["password\tvalue", "value\x01", "value\x7f", 'café', "value\xff"]);
+
+test('literal rejects NUL bytes', function () {
+    expect(fn () => CommandArgument::literal("pass\0word"))->toThrow(InvalidArgumentException::class);
+});
