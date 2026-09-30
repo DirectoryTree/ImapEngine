@@ -11,7 +11,8 @@ use DirectoryTree\ImapEngine\Connection\Wheres\NestedWhere;
 use DirectoryTree\ImapEngine\Connection\Wheres\WhereClauseInterface;
 use DirectoryTree\ImapEngine\Enums\ImapSearchKey;
 use DirectoryTree\ImapEngine\Support\Assert;
-use DirectoryTree\ImapEngine\Support\Str;
+use DirectoryTree\ImapEngine\Support\Enum;
+use DirectoryTree\ImapEngine\Support\SequenceSet;
 use InvalidArgumentException;
 
 class ImapQueryBuilder
@@ -303,7 +304,7 @@ class ImapQueryBuilder
             $to = self::MAX_UID;
         }
 
-        return $this->where(ImapSearchKey::Uid, new RawQueryValue(Str::set($from, $to)));
+        return $this->where(ImapSearchKey::Uid, new RawQueryValue(SequenceSet::format($from, $to)));
     }
 
     /**
@@ -448,7 +449,7 @@ class ImapQueryBuilder
 
         $key = $column instanceof ImapSearchKey
             ? $column
-            : ImapSearchKey::from(strtoupper(Str::enum($column)));
+            : ImapSearchKey::from(strtoupper(Enum::value($column)));
 
         if ($key === ImapSearchKey::Header) {
             throw new InvalidArgumentException('Use header() to search a specific header field.');

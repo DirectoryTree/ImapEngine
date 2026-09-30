@@ -18,7 +18,7 @@ use DirectoryTree\ImapEngine\MessageData\FetchItemInterface;
 use DirectoryTree\ImapEngine\Pagination\Cursor;
 use DirectoryTree\ImapEngine\Pagination\CursorPaginator;
 use DirectoryTree\ImapEngine\Pagination\LengthAwarePaginator;
-use DirectoryTree\ImapEngine\Support\Str;
+use DirectoryTree\ImapEngine\Support\Enum;
 use Generator;
 use Illuminate\Support\Collection;
 use Illuminate\Support\ItemNotFoundException;
@@ -134,7 +134,7 @@ class MessageQuery implements MessageQueryInterface
     public function append(string $message, mixed $flags = null, ?DateTimeInterface $date = null): AppendResult
     {
         return $this->connection()->append(
-            $this->folder->path(), $message, (array) Str::enums($flags), $date,
+            $this->folder->path(), $message, (array) Enum::values($flags), $date,
         );
     }
 
@@ -311,7 +311,7 @@ class MessageQuery implements MessageQueryInterface
             return 0;
         }
 
-        $this->connection()->store($uids, (array) Str::enums($flag), mode: $operation);
+        $this->connection()->store($uids, (array) Enum::values($flag), mode: $operation);
 
         if ($expunge) {
             $this->folder->expunge($uids);
@@ -468,9 +468,11 @@ class MessageQuery implements MessageQueryInterface
     }
 
     /**
-     * Fetch a given id collection.
+     * Fetch message data keyed by UID.
+     *
+     * @return Collection<int, FetchedMessageData>
      */
-    protected function fetch(Collection $uids): array
+    protected function fetch(Collection $uids): Collection
     {
         $fetch = array_map(
             fn (FetchItemInterface $item) => $item->toImap(),
@@ -480,17 +482,11 @@ class MessageQuery implements MessageQueryInterface
         if (empty($fetch)) {
             return $uids->mapWithKeys(fn (string|int $uid) => [
                 $uid => new FetchedMessageData(['UID' => (int) $uid]),
-            ])->all();
+            ]);
         }
 
-        $fetched = (new Collection($this->connection()->fetch($uids->all(), $fetch)->messages()))
+        return $this->connection()->fetch($uids->all(), $fetch)->messages()
             ->keyBy(fn (FetchedMessageData $data) => $data->uid());
-
-        return $uids
-            ->map(fn (string|int $uid) => $fetched->get($uid))
-            ->filter()
-            ->mapWithKeys(fn (FetchedMessageData $data) => [$data->uid() => $data])
-            ->all();
     }
 
     /**
@@ -569,7 +565,7 @@ class MessageQuery implements MessageQueryInterface
     protected function id(int $id, ImapIdentifier $identifier = ImapIdentifier::Uid): ?FetchedMessageData
     {
         try {
-            return $this->connection()->fetch($id, 'UID', identifier: $identifier)->messages()[0] ?? null;
+            return $this->connection()->fetch($id, 'UID', identifier: $identifier)->messages()->first();
         } catch (ImapCommandException $e) {
             // IMAP servers may return an error if the message number is not found.
             // If the identifier being used is a message number, and the message

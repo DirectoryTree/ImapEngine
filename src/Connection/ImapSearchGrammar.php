@@ -71,7 +71,7 @@ class ImapSearchGrammar
         if (! is_null($where->header)) {
             $header = strtoupper($where->header);
 
-            $part .= ' '.(Assert::isAtom($header) ? $header : Str::literal($header));
+            $part .= ' '.(Assert::isAtom($header) ? $header : CommandArgument::literal($header));
         }
 
         if ($value instanceof RawQueryValue) {
@@ -92,7 +92,7 @@ class ImapSearchGrammar
             Assert::isValidUtf8($value);
 
             return new CompiledSearch(
-                [$part.' ', Str::literal($value)],
+                [$part.' ', CommandArgument::literal($value)],
                 Str::isAscii($value) ? null : 'UTF-8',
             );
         }
