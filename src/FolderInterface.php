@@ -109,14 +109,12 @@ interface FolderInterface
      *
      * @return array<int, list<string|array>>
      */
-    public function examine(): array;
+    public function examine(OptionInterface ...$options): array;
 
     /**
-     * Expunge the mailbox and return the expunged message sequence numbers.
-     *
-     * @return array<int, string>
+     * Expunge the mailbox and return sequence numbers and vanished UIDs.
      */
-    public function expunge(array|int|null $uids = null): array;
+    public function expunge(array|int|null $uids = null): ExpungeResult;
 
     /**
      * Delete the current folder.

@@ -18,13 +18,15 @@ use DirectoryTree\ImapEngine\Fetch\ModifierInterface;
 use DirectoryTree\ImapEngine\FetchResult;
 use DirectoryTree\ImapEngine\StoreResult;
 
+use function PHPUnit\Framework\fail;
+
 test('store rejects injected flags before writing to the stream', function () {
     $stream = new FakeStream;
     $stream->open();
 
     $connection = new ImapConnection($stream);
 
-    expect(fn () => $connection->store(["Seen)\r\nX1 CREATE Injected\r\nX2 NOOP ("], 1))
+    expect(fn () => $connection->store(1, ["Seen)\r\nX1 CREATE Injected\r\nX2 NOOP ("]))
         ->toThrow(InvalidArgumentException::class);
 
     $stream->assertNotWritten('TAG1');
@@ -61,7 +63,7 @@ test('store accepts system flags and custom keywords', function () {
 
     $connection = new ImapConnection($stream);
     $connection->connect('imap.example.com');
-    $connection->store(['\\Seen', 'Important', '$Junk'], 1);
+    $connection->store(1, ['\\Seen', 'Important', '$Junk']);
 
     $stream->assertWritten('TAG1 UID STORE 1 +FLAGS.SILENT (\\Seen Important $Junk)');
 });
@@ -77,12 +79,12 @@ test('raw command arguments reject injected commands before writing', function (
     $stream->assertNotWritten('TAG1');
 })->with([
     ['status', ['INBOX', ["MESSAGES)\r\nX1 NOOP"]]],
-    ['bodyPart', ["1]\r\nX1 NOOP", 1]],
-    ['fetch', [['FLAGS'], ["1\r\nX1 NOOP"]]],
-    ['copy', ['Archive', ["1\r\nX1 NOOP"]]],
-    ['move', ['Archive', ["1\r\nX1 NOOP"]]],
-    ['store', [['\\Seen'], ["1\r\nX1 NOOP"]]],
-    ['store', [['\\Seen'], 1, null, '+', true, "FLAGS\r\nX1 NOOP"]],
+    ['fetch', [1, ["BODY[1]\r\nX1 NOOP"]]],
+    ['fetch', [["1\r\nX1 NOOP"], ['FLAGS']]],
+    ['copy', [["1\r\nX1 NOOP"], 'Archive']],
+    ['move', [["1\r\nX1 NOOP"], 'Archive']],
+    ['store', [["1\r\nX1 NOOP"], ['\\Seen']]],
+    ['store', [1, ['\\Seen'], "+FLAGS\r\nX1 NOOP"]],
 ]);
 
 test('header names reject injected commands before writing', function () {
@@ -138,7 +140,7 @@ test('connection reads parsed replies and logs protocol lines with optional reda
 test('connection exposes its underlying stream for transport settings', function (bool $result) {
     $stream = new class($result) extends FakeStream
     {
-        public ?int $timeout = null;
+        public int $timeout = 60;
 
         public function __construct(protected bool $result) {}
 
@@ -1386,3 +1388,45 @@ test('fetch throws when the server rejects a modifier', function () {
     expect(fn () => $connection->fetch(1, 'FLAGS', modifiers: new ChangedSince(42)))
         ->toThrow(ImapCommandException::class);
 });
+
+test('fetch intersects huge vanished ranges before expanding uids', function (string $set, array $expected) {
+    $connection = ImapConnection::fake([
+        '* OK Welcome', '* VANISHED (EARLIER) 1:4294967294', 'TAG1 OK FETCH completed',
+    ]);
+    $connection->connect('localhost');
+
+    $result = $connection->fetch($set, 'FLAGS', modifiers: new ChangedSince(42, vanished: true));
+
+    expect($result->vanishedUids()->all())->toBe($expected);
+    expect($result->vanishedUids()->all())->toBe($expected);
+    expect($result->vanished())->toHaveCount($expected ? 1 : 0);
+    if ($expected) {
+        expect($result->vanished()->first()->earlier())->toBeTrue();
+        expect($result->vanished()->forMessageSet('4294967294')->first()->uids()->all())->toBe([4294967294]);
+    }
+    expect((string) $result->responses()->vanished()->first())->toBe('* VANISHED (EARLIER) 1:4294967294');
+    $connection->disconnect();
+})->with([
+    'no overlap' => ['4294967295', []],
+    'overlap at the far end' => ['4294967293:4294967295', [4294967293, 4294967294]],
+]);
+
+test('login literal rejection does not expose credentials in exceptions', function (string $username, string $password, array $responses) {
+    $connection = ImapConnection::fake(['* OK Welcome', ...$responses]);
+    $connection->connect('localhost');
+
+    try {
+        $connection->login($username, $password);
+        fail('The literal must be rejected.');
+    } catch (ImapCommandException $exception) {
+        expect($exception->getMessage())->not->toContain($username, $password);
+        expect((string) $exception->command())->not->toContain($username, $password);
+        expect($exception->getMessage())->toContain('[redacted]');
+    } finally {
+        $connection->disconnect();
+    }
+})->with([
+    'username literal' => ['usér', 'sëcret', ['TAG1 NO Literal rejected']],
+    'password literal' => ['username', 'sëcret', ['TAG1 NO Literal rejected']],
+    'second literal' => ['usér', 'sëcret', ['+ Send username', 'TAG1 NO Literal rejected']],
+]);
