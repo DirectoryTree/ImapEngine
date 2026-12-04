@@ -8,6 +8,7 @@ use DirectoryTree\ImapEngine\Connection\Responses\UntaggedResponse;
 use DirectoryTree\ImapEngine\Enums\ImapFetchIdentifier;
 use DirectoryTree\ImapEngine\Enums\ImapSortKey;
 use Generator;
+use SensitiveParameter;
 
 interface ConnectionInterface
 {
@@ -35,7 +36,7 @@ interface ConnectionInterface
      *
      * @see https://datatracker.ietf.org/doc/html/rfc9051#name-login-command
      */
-    public function login(string $user, string $password): TaggedResponse;
+    public function login(string $user, #[SensitiveParameter] string $password): TaggedResponse;
 
     /**
      * Send a "LOGOUT" command.
@@ -53,7 +54,7 @@ interface ConnectionInterface
      *
      * @see https://datatracker.ietf.org/doc/html/rfc9051#name-authenticate-command
      */
-    public function authenticate(string $user, string $token): TaggedResponse;
+    public function authenticate(string $user, #[SensitiveParameter] string $token): TaggedResponse;
 
     /**
      * Send a "STARTTLS" command.

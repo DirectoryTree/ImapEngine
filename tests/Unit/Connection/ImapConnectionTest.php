@@ -214,6 +214,34 @@ test('authenticate failure', function () {
     $connection->authenticate('foo', 'bar');
 })->throws(ImapCommandException::class, 'IMAP command "TAG1 AUTHENTICATE [redacted] [redacted]" failed. Response: "TAG1 BAD Authentication failed"');
 
+test('failed authentication does not expose credentials in the stack trace', function (string $method) {
+    // Arguments are left out of traces when this is enabled (as in php.ini-production), which would hide the leak.
+    $ignoreArgs = ini_set('zend.exception_ignore_args', '0');
+
+    $stream = new FakeStream;
+    $stream->open();
+
+    $stream->feed([
+        '* OK Welcome to IMAP',
+        'TAG1 NO [AUTHENTICATIONFAILED] Invalid credentials',
+    ]);
+
+    $connection = new ImapConnection($stream);
+    $connection->connect('imap.example.com');
+
+    try {
+        $connection->{$method}('foo', 'secret');
+
+        $this->fail('The authentication should have failed.');
+    } catch (ImapCommandException $e) {
+        $frame = array_values(array_filter($e->getTrace(), fn (array $frame) => $frame['function'] === $method))[0];
+
+        expect($frame['args'][1])->toBeInstanceOf(SensitiveParameterValue::class);
+    } finally {
+        ini_set('zend.exception_ignore_args', $ignoreArgs);
+    }
+})->with(['login', 'authenticate']);
+
 test('start tls success', function () {
     $stream = new FakeStream;
     $stream->open();
