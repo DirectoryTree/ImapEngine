@@ -178,7 +178,7 @@ class ImapConnection implements ConnectionInterface
     /**
      * {@inheritDoc}
      */
-    public function login(string $user, string $password): TaggedResponse
+    public function login(string $user, #[\SensitiveParameter] string $password): TaggedResponse
     {
         $this->send('LOGIN', Str::literal([$user, $password]), $tag);
 
@@ -198,7 +198,7 @@ class ImapConnection implements ConnectionInterface
     /**
      * {@inheritDoc}
      */
-    public function authenticate(string $user, string $token): TaggedResponse
+    public function authenticate(string $user, #[\SensitiveParameter] string $token): TaggedResponse
     {
         $this->send('AUTHENTICATE', ['XOAUTH2', Str::credentials($user, $token)], $tag);
 
