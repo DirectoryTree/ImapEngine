@@ -67,6 +67,12 @@ class ImapSearchGrammar
         $part = ($where->not ? 'NOT ' : '').$key;
         $value = $where->value;
 
+        if (! is_null($where->header)) {
+            $header = strtoupper($where->header);
+
+            $part .= ' '.(Assert::isAtom($header) ? $header : Str::literal($header));
+        }
+
         if ($value instanceof RawQueryValue) {
             return new CompiledSearch([$part.' '.$value->value]);
         }
@@ -81,7 +87,7 @@ class ImapSearchGrammar
             return new CompiledSearch([$part.' '.$value]);
         }
 
-        if (in_array(explode(' ', $key, 2)[0], ['BCC', 'BODY', 'CC', 'FROM', 'HEADER', 'SUBJECT', 'TEXT', 'TO'], true)) {
+        if (in_array($key, ['BCC', 'BODY', 'CC', 'FROM', 'HEADER', 'SUBJECT', 'TEXT', 'TO'], true)) {
             $nonAscii = preg_match('/[^\x00-\x7F]/u', $value);
 
             if ($nonAscii === false) {

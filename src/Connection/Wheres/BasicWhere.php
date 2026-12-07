@@ -14,6 +14,7 @@ class BasicWhere implements WhereClauseInterface
         public readonly RawQueryValue|string|null $value,
         protected readonly string $boolean,
         public readonly bool $not = false,
+        public readonly ?string $header = null,
     ) {}
 
     /**

@@ -562,6 +562,35 @@ test('uid range to infinity searches with numeric upper bound', function () {
     $stream->assertWritten('TAG2 UID SEARCH UID 42:4294967295');
 });
 
+test('search and sort keep quoted header names separate from literal values', function () {
+    $stream = new FakeStream;
+    $stream->open();
+    $stream->feed([
+        '* OK Welcome to IMAP',
+        'TAG1 OK Logged in',
+        '+ Ready for header value',
+        '* SEARCH',
+        'TAG2 OK SEARCH completed',
+        '* CAPABILITY IMAP4rev1 SORT',
+        'TAG3 OK CAPABILITY completed',
+        '+ Ready for header value',
+        '* SORT',
+        'TAG4 OK SORT completed',
+    ]);
+
+    $mailbox = Mailbox::make();
+    $mailbox->connect(new ImapConnection($stream));
+
+    $query = query($mailbox)->seen()->orWhere(fn ($nested) => $nested->header('X-Tag(1)', 'café'));
+    $query->count();
+    $query->sortBy('date')->get();
+
+    $stream->assertWritten("TAG2 UID SEARCH CHARSET UTF-8 OR (SEEN) (HEADER \"X-TAG(1)\" {5}\r\n");
+    $stream->assertWritten("café)\r\n");
+    $stream->assertWritten("TAG4 UID SORT (DATE) UTF-8 OR (SEEN) (HEADER \"X-TAG(1)\" {5}\r\n");
+    $stream->assertWritten("café)\r\n");
+});
+
 test('search preserves literal values inside nested criteria', function (string $subject, string $charset) {
     $stream = new FakeStream;
     $stream->open();
