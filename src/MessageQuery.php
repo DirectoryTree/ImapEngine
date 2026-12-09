@@ -560,7 +560,9 @@ class MessageQuery implements MessageQueryInterface
             $this->query->all();
         }
 
-        $response = $this->connection()->search($this->query->toImapTokens());
+        $response = $this->connection()->search(
+            $this->query->toImapTokens()
+        );
 
         return new Collection(array_map(
             fn (Token $token) => $token->value,
