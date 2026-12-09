@@ -4,6 +4,7 @@ use DirectoryTree\ImapEngine\Collections\ResponseCollection;
 use DirectoryTree\ImapEngine\Connection\ImapConnection;
 use DirectoryTree\ImapEngine\Connection\ImapQueryBuilder;
 use DirectoryTree\ImapEngine\Connection\Streams\FakeStream;
+use DirectoryTree\ImapEngine\Connection\Streams\ImapStream;
 use DirectoryTree\ImapEngine\Enums\ImapAuthMechanism;
 use DirectoryTree\ImapEngine\Enums\ImapFetchIdentifier;
 use DirectoryTree\ImapEngine\Exceptions\ImapCommandException;
@@ -115,6 +116,37 @@ test('connect rejects client certificates on a plaintext connection', function (
 
     expect($stream->opened())->toBeFalse();
 });
+
+test('failed connection redacts TLS options in the stack trace', function (string $encryption, string $exception, array $frames) {
+    if (PHP_VERSION_ID < 80200) {
+        $this->markTestSkipped('SensitiveParameter requires PHP 8.2.');
+    }
+
+    $ignoreArgs = ini_set('zend.exception_ignore_args', '0');
+
+    try {
+        $connection = new ImapConnection(new ImapStream);
+        $connection->connect('127.0.0.1', 0, [
+            'encryption' => $encryption,
+            'tls' => ['passphrase' => 'test-passphrase'],
+        ]);
+
+        $this->fail('The connection should have failed.');
+    } catch (Throwable $e) {
+        expect($e)->toBeInstanceOf($exception);
+
+        foreach ($frames as $method => $argument) {
+            $frame = array_values(array_filter($e->getTrace(), fn (array $frame) => $frame['function'] === $method))[0];
+
+            expect($frame['args'][$argument])->toBeInstanceOf(SensitiveParameterValue::class);
+        }
+    } finally {
+        ini_set('zend.exception_ignore_args', $ignoreArgs);
+    }
+})->with([
+    ['tls', ImapConnectionFailedException::class, ['open' => 4, 'connect' => 2]],
+    ['tcp', InvalidArgumentException::class, ['getTlsOptions' => 1, 'getSocketOptions' => 1, 'connect' => 2]],
+]);
 
 test('connect failure', function () {
     $stream = new FakeStream;

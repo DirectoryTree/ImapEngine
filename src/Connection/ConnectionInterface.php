@@ -18,7 +18,7 @@ interface ConnectionInterface
      *
      * @see https://datatracker.ietf.org/doc/html/rfc9051#name-state-and-flow-diagram
      */
-    public function connect(string $host, ?int $port = null, array $options = []): void;
+    public function connect(string $host, ?int $port = null, #[SensitiveParameter] array $options = []): void;
 
     /**
      * Close the current connection.

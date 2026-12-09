@@ -88,7 +88,7 @@ class ImapConnection implements ConnectionInterface
     /**
      * {@inheritDoc}
      */
-    public function connect(string $host, ?int $port = null, array $options = []): void
+    public function connect(string $host, ?int $port = null, #[SensitiveParameter] array $options = []): void
     {
         $transport = strtolower($options['encryption'] ?? '') ?: 'tcp';
 
@@ -126,7 +126,7 @@ class ImapConnection implements ConnectionInterface
      *
      * @param  'ssl'|'tls'|'starttls'|'tcp'  $transport
      */
-    protected function getSocketOptions(string $transport, array $options = []): array
+    protected function getSocketOptions(string $transport, #[SensitiveParameter] array $options = []): array
     {
         $socketOptions = [];
 
@@ -149,7 +149,7 @@ class ImapConnection implements ConnectionInterface
     /**
      * Get the TLS stream options for the given transport.
      */
-    protected function getTlsOptions(string $transport, array $options): array
+    protected function getTlsOptions(string $transport, #[SensitiveParameter] array $options): array
     {
         $tls = $options['tls'] ?? [];
 

@@ -2,12 +2,14 @@
 
 namespace DirectoryTree\ImapEngine\Connection\Streams;
 
+use SensitiveParameter;
+
 interface StreamInterface
 {
     /**
      * Open the underlying stream.
      */
-    public function open(string $transport, string $host, int $port, int $timeout, array $options = []): bool;
+    public function open(string $transport, string $host, int $port, int $timeout, #[SensitiveParameter] array $options = []): bool;
 
     /**
      * Close the underlying stream.
