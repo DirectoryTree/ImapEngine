@@ -48,11 +48,11 @@ test('it returns message collection', function () {
 });
 
 test('it returns UIDs in the requested order and page', function () {
-    $folder = new FakeFolder('INBOX', messages: [
+    $folder = new FakeFolder('INBOX', messages: new MessageCollection([
         new FakeMessage(2),
         new FakeMessage(10),
         new FakeMessage(1),
-    ]);
+    ]));
 
     $query = $folder->messages()->orderByUid('desc')->limit(2, 2);
 
@@ -60,11 +60,11 @@ test('it returns UIDs in the requested order and page', function () {
 });
 
 test('it iterates lazily in the requested UID order', function (string $order, array $uids) {
-    $folder = new FakeFolder('INBOX', messages: [
+    $folder = new FakeFolder('INBOX', messages: new MessageCollection([
         new FakeMessage(10),
         new FakeMessage(2),
         new FakeMessage(1),
-    ]);
+    ]));
 
     $messages = $folder->messages()->orderByUid($order)->lazy(2)
         ->map(fn (FakeMessage $message) => $message->uid());
@@ -398,11 +398,11 @@ it('requires a mailbox for cursor pagination', function () {
 });
 
 it('resumes cursor pagination through the fake query', function (string $order) {
-    $folder = new FakeFolder('INBOX', messages: [new FakeMessage(1), new FakeMessage(2), new FakeMessage(3), new FakeMessage(4)], mailbox: new FakeMailbox);
+    $folder = new FakeFolder('INBOX', messages: new MessageCollection([new FakeMessage(1), new FakeMessage(2), new FakeMessage(3), new FakeMessage(4)]), mailbox: FakeMailbox::make());
     $query = new FakeMessageQuery($folder);
     $first = $query->orderByUid($order)->cursorPaginate(2);
 
-    $folder->setMessages([new FakeMessage(1), new FakeMessage(3), new FakeMessage(4), new FakeMessage(5)]);
+    $folder->setMessages(new MessageCollection([new FakeMessage(1), new FakeMessage(3), new FakeMessage(4), new FakeMessage(5)]));
     $second = (new FakeMessageQuery($folder))->orderByUid($order)->cursorPaginate(2, $first->nextCursor()->encode());
 
     expect($first->items()->map(fn (FakeMessage $message) => $message->uid())->all())

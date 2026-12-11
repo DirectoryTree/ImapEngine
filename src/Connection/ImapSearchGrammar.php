@@ -52,7 +52,7 @@ class ImapSearchGrammar
 
         $last = array_key_last($parts);
 
-        if (is_string($parts[$last] ?? null)) {
+        if ($last !== null && is_string($parts[$last])) {
             $parts[$last] = rtrim($parts[$last], ' ');
         }
 

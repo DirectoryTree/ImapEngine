@@ -7,6 +7,7 @@ use DirectoryTree\ImapEngine\Enums\ImapSortKey;
 use DirectoryTree\ImapEngine\Exceptions\InvalidCursorException;
 use DirectoryTree\ImapEngine\Folder;
 use DirectoryTree\ImapEngine\Mailbox;
+use DirectoryTree\ImapEngine\MessageData;
 use DirectoryTree\ImapEngine\MessageInterface;
 use DirectoryTree\ImapEngine\MessageQuery;
 use DirectoryTree\ImapEngine\Pagination\Cursor;
@@ -39,7 +40,7 @@ it('resumes from selected UIDs despite deleted messages and later arrivals', fun
     $mailbox = Mailbox::make();
     $mailbox->connect(new ImapConnection($stream));
     $query = new MessageQuery(new Folder($mailbox, 'INBOX'), new ImapQueryBuilder);
-    $first = $query->withFlags()->orderByUid($order)->cursorPaginate(2);
+    $first = $query->with(MessageData::flags())->orderByUid($order)->cursorPaginate(2);
 
     expect($first->items()->map(fn (MessageInterface $message) => $message->uid())->all())->toBe($fetched)
         ->and($first->hasMorePages())->toBeTrue()
@@ -48,7 +49,7 @@ it('resumes from selected UIDs despite deleted messages and later arrivals', fun
 
     $saved = $first->nextCursor()->encode();
     $restored = new MessageQuery(new Folder($mailbox, 'INBOX'), new ImapQueryBuilder);
-    $second = $restored->withFlags()->orderByUid($order)->cursorPaginate(2, $saved);
+    $second = $restored->with(MessageData::flags())->orderByUid($order)->cursorPaginate(2, $saved);
 
     expect($second->items()->map(fn (MessageInterface $message) => $message->uid())->all())->toBe($remaining)
         ->and($second->hasMorePages())->toBeFalse()
@@ -91,7 +92,7 @@ it('respects filters and content options without modifying the original query', 
     $mailbox = Mailbox::make();
     $mailbox->connect(new ImapConnection($stream));
     $query = (new MessageQuery(new Folder($mailbox, 'INBOX'), new ImapQueryBuilder))
-        ->since('2026-11-01')->withHeaders()->withBody()->withFlags()->limit(7, 3);
+        ->since('2026-11-01')->with(MessageData::flags(), MessageData::headers()->peek(), MessageData::text()->peek())->limit(7, 3);
     $original = $query->toImap();
 
     $first = $query->cursorPaginate(1);
@@ -207,7 +208,7 @@ it('returns a completed page when no messages match', function () {
     $mailbox = Mailbox::make();
     $mailbox->connect(new ImapConnection($stream));
     $query = new MessageQuery(new Folder($mailbox, 'INBOX'), new ImapQueryBuilder);
-    $page = $query->withBody()->cursorPaginate();
+    $page = $query->with(MessageData::text()->peek())->cursorPaginate();
 
     expect($page->items())->toBeEmpty()
         ->and($page->hasMorePages())->toBeFalse();

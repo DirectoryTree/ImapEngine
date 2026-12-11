@@ -60,7 +60,8 @@ class FetchedMessageData implements Arrayable
                 }
             }
 
-            $attributes[$key] = $tokens[$index++];
+            $attributes[$key] ??= $tokens[$index];
+            $index++;
         }
 
         return new static(

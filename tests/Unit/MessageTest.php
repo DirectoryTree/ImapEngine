@@ -684,7 +684,11 @@ test('it fetches attachments without a content disposition from body structure',
         '* 1 FETCH (BODYSTRUCTURE (("text" "plain" ("charset" "utf-8") NIL NIL "7bit" 100 5 NIL NIL NIL) ("application" "pdf" ("name" "document.pdf") NIL NIL "base64" 5000 NIL NIL NIL NIL) "mixed" ("boundary" "abc") NIL NIL) UID 1)'
     );
 
-    $message = new Message($folder, 1, [], 'From: test@example.com', '', null, $bodyStructureData);
+    $message = new Message($folder, new FetchedMessageData([
+        'UID' => 1,
+        'BODY[HEADER]' => 'From: test@example.com',
+        'BODYSTRUCTURE' => $bodyStructureData,
+    ]));
 
     $attachments = $message->attachments(fetch: true);
 

@@ -47,9 +47,9 @@ test('it compares folders correctly', function () {
 
 test('folder identity includes the mailbox port', function () {
     $account = ['host' => 'imap.example.com', 'username' => 'user1'];
-    $inbox = new FakeFolder('INBOX', mailbox: new FakeMailbox($account));
-    $sameInbox = new FakeFolder('INBOX', mailbox: new FakeMailbox($account + ['port' => 993]));
-    $otherInbox = new FakeFolder('INBOX', mailbox: new FakeMailbox($account + ['port' => 143]));
+    $inbox = new FakeFolder('INBOX', mailbox: FakeMailbox::make($account));
+    $sameInbox = new FakeFolder('INBOX', mailbox: FakeMailbox::make($account + ['port' => 993]));
+    $otherInbox = new FakeFolder('INBOX', mailbox: FakeMailbox::make($account + ['port' => 143]));
 
     expect($inbox->is($sameInbox))->toBeTrue()
         ->and($inbox->is($otherInbox))->toBeFalse();

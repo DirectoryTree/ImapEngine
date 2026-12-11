@@ -24,10 +24,10 @@ test('it can be created with basic properties', function () {
 });
 
 test('equivalent mailbox configurations produce the same fingerprint', function () {
-    expect((new FakeMailbox)->fingerprint())->toBe(Mailbox::make()->fingerprint());
+    expect(FakeMailbox::make()->fingerprint())->toBe(Mailbox::make()->fingerprint());
 
     $mailbox = Mailbox::make(['host' => 'imap.example.com', 'port' => 993, 'username' => '123']);
-    $fake = new FakeMailbox(['host' => 'imap.example.com', 'port' => '993', 'username' => 123]);
+    $fake = FakeMailbox::make(['host' => 'imap.example.com', 'port' => '993', 'username' => 123]);
 
     expect($fake->fingerprint())->toBe($mailbox->fingerprint());
 });
