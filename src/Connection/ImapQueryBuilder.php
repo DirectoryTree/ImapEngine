@@ -10,7 +10,9 @@ use DirectoryTree\ImapEngine\Connection\Wheres\BasicWhere;
 use DirectoryTree\ImapEngine\Connection\Wheres\NestedWhere;
 use DirectoryTree\ImapEngine\Connection\Wheres\WhereClauseInterface;
 use DirectoryTree\ImapEngine\Enums\ImapSearchKey;
+use DirectoryTree\ImapEngine\Support\Assert;
 use DirectoryTree\ImapEngine\Support\Str;
+use InvalidArgumentException;
 
 class ImapQueryBuilder
 {
@@ -272,7 +274,16 @@ class ImapQueryBuilder
      */
     public function header(string $header, string $value): static
     {
-        return $this->where(ImapSearchKey::Header->value." $header", $value);
+        Assert::isValidHeaderName($header);
+
+        $this->wheres[] = new BasicWhere(
+            key: ImapSearchKey::Header,
+            value: $value,
+            boolean: 'AND',
+            header: $header,
+        );
+
+        return $this;
     }
 
     /**
@@ -316,7 +327,7 @@ class ImapQueryBuilder
      */
     public function where(mixed $column, mixed $value = null): static
     {
-        if (is_callable($column)) {
+        if (is_object($column) && is_callable($column)) {
             $this->addNestedCondition('AND', $column);
         } else {
             $this->addBasicCondition('AND', $column, $value);
@@ -330,7 +341,7 @@ class ImapQueryBuilder
      */
     public function orWhere(mixed $column, mixed $value = null): static
     {
-        if (is_callable($column)) {
+        if (is_object($column) && is_callable($column)) {
             $this->addNestedCondition('OR', $column);
         } else {
             $this->addBasicCondition('OR', $column, $value);
@@ -409,11 +420,31 @@ class ImapQueryBuilder
     protected function addBasicCondition(string $boolean, mixed $column, mixed $value, bool $not = false): void
     {
         $this->wheres[] = new BasicWhere(
-            key: Str::enum($column),
+            key: $this->normalizeWhereKey($column),
             value: $this->normalizeWhereValue($value),
             boolean: $boolean,
             not: $not,
         );
+    }
+
+    /**
+     * Resolve a structured search key or an explicitly trusted extension.
+     */
+    protected function normalizeWhereKey(mixed $column): ImapSearchKey|RawQueryKey
+    {
+        if ($column instanceof RawQueryKey) {
+            return $column;
+        }
+
+        $key = $column instanceof ImapSearchKey
+            ? $column
+            : ImapSearchKey::from(strtoupper(Str::enum($column)));
+
+        if ($key === ImapSearchKey::Header) {
+            throw new InvalidArgumentException('Use header() to search a specific header field.');
+        }
+
+        return $key;
     }
 
     /**

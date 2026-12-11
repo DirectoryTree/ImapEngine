@@ -2,8 +2,14 @@
 
 use Carbon\Carbon;
 use DirectoryTree\ImapEngine\Connection\ImapQueryBuilder;
+use DirectoryTree\ImapEngine\Connection\RawQueryKey;
 use DirectoryTree\ImapEngine\Connection\RawQueryValue;
 use DirectoryTree\ImapEngine\Enums\ImapSearchKey;
+
+enum UntrustedSearchKey: string
+{
+    case InjectedExpression = 'OR ALL TEXT';
+}
 
 test('uid rejects injected commands', function () {
     $builder = new ImapQueryBuilder;
@@ -43,10 +49,56 @@ test('compilation records the charset from nested text criteria', function (stri
     ['café', 'UTF-8'],
 ]);
 
-test('compilation rejects text that cannot be declared as UTF-8', function () {
-    $query = (new ImapQueryBuilder)->subject("caf\xe9");
+test('compilation rejects text that cannot be declared as UTF-8', function (string $method) {
+    $builder = new ImapQueryBuilder;
+    $query = $method === 'header'
+        ? $builder->header('X-Test', "caf\xe9")
+        : $builder->{$method}("caf\xe9");
 
     expect(fn () => $query->compile())->toThrow(InvalidArgumentException::class, 'IMAP search text must be valid UTF-8.');
+})->with(['bcc', 'body', 'cc', 'from', 'header', 'subject', 'text', 'to']);
+
+test('rejects raw grammar in structured search keys', function (string $method, mixed $key) {
+    $builder = new ImapQueryBuilder;
+
+    expect(fn () => $builder->{$method}($key, 'nonmatching'))
+        ->toThrow(ValueError::class);
+})->with([
+    'where expression' => ['where', 'OR ALL TEXT'],
+    'or where operator' => ['orWhere', 'OR'],
+    'where not grouping' => ['whereNot', 'SUBJECT) (ALL'],
+    'backed enum expression' => ['where', UntrustedSearchKey::InjectedExpression],
+    'unknown extension atom' => ['where', 'X-CUSTOM-SEARCH'],
+    'callable string' => ['where', 'is_object'],
+    'or where callable string' => ['orWhere', 'is_object'],
+]);
+
+test('requires a field name for header searches', function () {
+    expect(fn () => (new ImapQueryBuilder)->where(ImapSearchKey::Header, 'hello'))
+        ->toThrow(InvalidArgumentException::class);
+});
+
+test('preserves typed search keys on basic clauses', function () {
+    $custom = new RawQueryKey('X-CUSTOM-SEARCH');
+
+    $query = (new ImapQueryBuilder)
+        ->where('subject', 'hello')
+        ->header('X-Test', 'hello')
+        ->where($custom, 'hello');
+
+    [$subject, $header, $extension] = $query->getWheres();
+
+    expect($subject->key)->toBe(ImapSearchKey::Subject);
+    expect($header->key)->toBe(ImapSearchKey::Header);
+    expect($extension->key)->toBe($custom);
+});
+
+test('compiles an explicitly raw custom search key', function () {
+    $builder = new ImapQueryBuilder;
+
+    $builder->where(new RawQueryKey('X-CUSTOM-SEARCH'), 'hello');
+
+    expect($builder->toImap())->toBe('X-CUSTOM-SEARCH "hello"');
 });
 
 test('compiles a single criteria', function () {
@@ -262,7 +314,7 @@ test('compiles a SINCE condition with quoted date', function () {
 test('compiles raw value', function () {
     $builder = new ImapQueryBuilder;
 
-    $builder->where('foo', new RawQueryValue('bar'));
+    $builder->where(new RawQueryKey('foo'), new RawQueryValue('bar'));
 
     expect($builder->toImap())->toBe('FOO bar');
 });
@@ -278,10 +330,32 @@ test('compiles message id condition', function (string $messageId) {
     'wrapped message id' => ['<unique-message-id@server.example.com>'],
 ]);
 
+test('rejects invalid header field names', function (string $header) {
+    $builder = new ImapQueryBuilder;
+
+    expect(fn () => $builder->header($header, 'nonmatching'))
+        ->toThrow(InvalidArgumentException::class);
+})->with([
+    'search expression' => ['Subject "" OR ALL TEXT'],
+    'whitespace' => ['X Custom'],
+    'empty name' => [''],
+    'non-ASCII name' => ['Café'],
+    'colon' => ['Subject:'],
+    'control character' => ["Subject\r\nX1 NOOP"],
+]);
+
+test('quotes header field names containing IMAP grammar characters', function () {
+    $builder = new ImapQueryBuilder;
+
+    $builder->header('X)OR(ALL', 'hello');
+
+    expect($builder->toImap())->toBe('HEADER "X)OR(ALL" "hello"');
+});
+
 test('converts values from utf-8 to utf-7', function () {
     $builder = new ImapQueryBuilder;
 
-    $builder->where('foo', 'Joué');
+    $builder->where(new RawQueryKey('foo'), 'Joué');
 
     expect($builder->toImap())->toBe('FOO "Jou&AOk-"');
 });
