@@ -453,9 +453,7 @@ class ImapQueryBuilder
 
         $callback($nested);
 
-        if (! $nested->isEmpty()) {
-            $this->wheres[] = new NestedWhere($nested, $boolean);
-        }
+        $this->wheres[] = new NestedWhere($nested, $boolean);
     }
 
     /**

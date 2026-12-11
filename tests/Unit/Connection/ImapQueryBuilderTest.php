@@ -168,12 +168,12 @@ test('ignores an empty nested OR group', function () {
     expect($query->toImap())->toBe('SEEN');
 });
 
-test('a query with only empty groups remains empty', function () {
-    $query = (new ImapQueryBuilder)->where(function (ImapQueryBuilder $nested) {
-        // No conditions.
-    });
+test('ignores deeply nested empty groups alongside valid criteria', function () {
+    $query = (new ImapQueryBuilder)
+        ->where(fn ($nested) => $nested->where(fn () => null))
+        ->orWhere('SEEN');
 
-    expect($query->isEmpty())->toBeTrue();
+    expect($query->toImap())->toBe('SEEN');
 });
 
 test('compiles deeply nested closures', function () {

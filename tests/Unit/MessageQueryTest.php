@@ -614,6 +614,68 @@ test('unmarkFlagged unflags all matching messages', function () {
     $stream->assertWritten('TAG3 UID STORE 10 -FLAGS.SILENT (\Flagged)');
 });
 
+test('an unconstrained search defaults to all messages', function () {
+    $stream = new FakeStream;
+    $stream->open();
+    $stream->feed([
+        '* OK Welcome to IMAP',
+        'TAG1 OK Logged in',
+        '* SEARCH 1 2',
+        'TAG2 OK SEARCH completed',
+    ]);
+
+    $mailbox = Mailbox::make();
+    $mailbox->connect(new ImapConnection($stream));
+
+    expect(query($mailbox)->count())->toBe(2);
+
+    $stream->assertWritten("TAG2 UID SEARCH ALL\r\n");
+});
+
+test('delete rejects an empty condition group before searching', function () {
+    $stream = new FakeStream;
+    $stream->open();
+    $stream->feed([
+        '* OK Welcome to IMAP',
+        'TAG1 OK Logged in',
+        '* SEARCH 1 2',
+        'TAG2 OK SEARCH completed',
+        'TAG3 OK STORE completed',
+    ]);
+
+    $mailbox = Mailbox::make();
+    $mailbox->connect(new ImapConnection($stream));
+
+    $query = query($mailbox)->where(fn () => null);
+
+    expect(fn () => $query->delete())->toThrow(InvalidArgumentException::class);
+
+    $stream->assertNotWritten('UID SEARCH');
+    $stream->assertNotWritten('UID STORE');
+});
+
+test('sort rejects a query containing only empty groups', function () {
+    $stream = new FakeStream;
+    $stream->open();
+    $stream->feed([
+        '* OK Welcome to IMAP',
+        'TAG1 OK Logged in',
+        '* CAPABILITY IMAP4rev1 SORT',
+        'TAG2 OK CAPABILITY completed',
+        '* SORT',
+        'TAG3 OK SORT completed',
+    ]);
+
+    $mailbox = Mailbox::make();
+    $mailbox->connect(new ImapConnection($stream));
+
+    $query = query($mailbox)->orWhere(fn ($nested) => $nested->where(fn () => null));
+
+    expect(fn () => $query->sortBy('date')->get())->toThrow(InvalidArgumentException::class);
+
+    $stream->assertNotWritten('UID SORT');
+});
+
 test('delete marks all matching messages as deleted', function () {
     $stream = new FakeStream;
     $stream->open();
