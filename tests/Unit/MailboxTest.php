@@ -124,6 +124,23 @@ test('connect', function () {
     expect($mailbox->connected())->toBeTrue();
 });
 
+test('connect uses XOAUTH2 for OAuth authentication', function () {
+    $stream = new FakeStream;
+    $stream->feed(['* OK Welcome to IMAP', 'TAG1 OK Authenticated']);
+
+    $mailbox = Mailbox::make([
+        'authentication' => 'oauth',
+        'username' => 'foo',
+        'password' => 'token',
+    ]);
+
+    $mailbox->connect(new ImapConnection($stream));
+
+    $credentials = base64_encode("user=foo\x01auth=Bearer token\x01\x01");
+
+    $stream->assertWritten("TAG1 AUTHENTICATE XOAUTH2 {$credentials}\r\n");
+});
+
 test('connect throws exception with bad response', function () {
     $mailbox = Mailbox::make([
         'username' => 'foo',
