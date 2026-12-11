@@ -39,6 +39,14 @@ class Str
     }
 
     /**
+     * Determine if the string contains only ASCII characters.
+     */
+    public static function isAscii(string $value): bool
+    {
+        return ! preg_match('/[^\x00-\x7F]/', $value);
+    }
+
+    /**
      * Encode one or more strings as quoted strings or IMAP literals.
      *
      * Each literal contains a byte-count marker and the original string.

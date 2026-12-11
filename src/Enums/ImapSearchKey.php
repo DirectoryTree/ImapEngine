@@ -36,4 +36,16 @@ enum ImapSearchKey: string
     case Undeleted = 'UNDELETED';
     case Unflagged = 'UNFLAGGED';
     case Unanswered = 'UNANSWERED';
+
+    /**
+     * Determine if the search key accepts a text value.
+     */
+    public function acceptsText(): bool
+    {
+        return match ($this) {
+            self::Bcc, self::Body, self::Cc, self::From,
+            self::Header, self::Subject, self::Text, self::To => true,
+            default => false,
+        };
+    }
 }

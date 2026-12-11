@@ -49,11 +49,14 @@ test('compilation records the charset from nested text criteria', function (stri
     ['café', 'UTF-8'],
 ]);
 
-test('compilation rejects text that cannot be declared as UTF-8', function () {
-    $query = (new ImapQueryBuilder)->subject("caf\xe9");
+test('compilation rejects text that cannot be declared as UTF-8', function (string $method) {
+    $builder = new ImapQueryBuilder;
+    $query = $method === 'header'
+        ? $builder->header('X-Test', "caf\xe9")
+        : $builder->{$method}("caf\xe9");
 
     expect(fn () => $query->compile())->toThrow(InvalidArgumentException::class, 'IMAP search text must be valid UTF-8.');
-});
+})->with(['bcc', 'body', 'cc', 'from', 'header', 'subject', 'text', 'to']);
 
 test('rejects raw grammar in structured search keys', function (string $method, mixed $key) {
     $builder = new ImapQueryBuilder;

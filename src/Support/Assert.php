@@ -7,6 +7,16 @@ use InvalidArgumentException;
 class Assert
 {
     /**
+     * Ensure the search text is valid UTF-8.
+     */
+    public static function isValidUtf8(string $value): void
+    {
+        if (! mb_check_encoding($value, 'UTF-8')) {
+            throw new InvalidArgumentException('IMAP search text must be valid UTF-8.');
+        }
+    }
+
+    /**
      * Ensure command syntax cannot contain control characters.
      */
     public static function hasNoControlCharacters(string $token): void

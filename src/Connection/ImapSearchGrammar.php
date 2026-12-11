@@ -5,9 +5,9 @@ namespace DirectoryTree\ImapEngine\Connection;
 use DirectoryTree\ImapEngine\Connection\Wheres\BasicWhere;
 use DirectoryTree\ImapEngine\Connection\Wheres\NestedWhere;
 use DirectoryTree\ImapEngine\Connection\Wheres\WhereClauseInterface;
+use DirectoryTree\ImapEngine\Enums\ImapSearchKey;
 use DirectoryTree\ImapEngine\Support\Assert;
 use DirectoryTree\ImapEngine\Support\Str;
-use InvalidArgumentException;
 
 /**
  * Compile IMAP search conditions into command tokens.
@@ -22,6 +22,7 @@ class ImapSearchGrammar
     public function compile(array $wheres): CompiledSearch
     {
         $charset = null;
+
         $parts = [];
 
         foreach ($wheres as $where) {
@@ -87,14 +88,13 @@ class ImapSearchGrammar
             return new CompiledSearch([$part.' '.$value]);
         }
 
-        if (in_array($key, ['BCC', 'BODY', 'CC', 'FROM', 'HEADER', 'SUBJECT', 'TEXT', 'TO'], true)) {
-            $nonAscii = preg_match('/[^\x00-\x7F]/u', $value);
+        if (ImapSearchKey::tryFrom($key)?->acceptsText()) {
+            Assert::isValidUtf8($value);
 
-            if ($nonAscii === false) {
-                throw new InvalidArgumentException('IMAP search text must be valid UTF-8.');
-            }
-
-            return new CompiledSearch([$part.' ', Str::literal($value)], $nonAscii ? 'UTF-8' : null);
+            return new CompiledSearch(
+                [$part.' ', Str::literal($value)],
+                Str::isAscii($value) ? null : 'UTF-8',
+            );
         }
 
         Assert::hasNoControlCharacters($value);
