@@ -111,9 +111,7 @@ interface ConnectionInterface
      *
      * Execute a search request.
      *
-     * Declare UTF-8 for non-ASCII literals when the caller omits the charset.
-     *
-     * @param  array<string|array{string, string}|ImapCommandArgument>  $params
+     * @param  array<string|array{string, string}|ImapCommandArgument>  $params  Command arguments, including a CHARSET clause when needed.
      *
      * @see https://datatracker.ietf.org/doc/html/rfc9051#name-search-command
      */

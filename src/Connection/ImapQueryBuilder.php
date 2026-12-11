@@ -6,6 +6,9 @@ use BackedEnum;
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
 use DateTimeInterface;
+use DirectoryTree\ImapEngine\Connection\Wheres\BasicWhere;
+use DirectoryTree\ImapEngine\Connection\Wheres\NestedWhere;
+use DirectoryTree\ImapEngine\Connection\Wheres\WhereClauseInterface;
 use DirectoryTree\ImapEngine\Enums\ImapSearchKey;
 use DirectoryTree\ImapEngine\Support\Str;
 
@@ -18,6 +21,8 @@ class ImapQueryBuilder
 
     /**
      * The where conditions for the query.
+     *
+     * @var list<WhereClauseInterface>
      */
     protected array $wheres = [];
 
@@ -357,21 +362,25 @@ class ImapQueryBuilder
      */
     public function toImap(): string
     {
-        return ltrim((string) new ImapCommand('', '', $this->toImapTokens()), ' ');
+        $criteria = new ImapCommandArgument($this->compile()->parts);
+
+        return ltrim((string) new ImapCommand('', '', [$criteria]), ' ');
     }
 
     /**
-     * Compile search criteria for transmission, preserving literal arguments.
+     * Compile the criteria and charset for rendering, SEARCH, and SORT.
      *
-     * @return list<string|ImapCommandArgument>
+     * Override this method to customize all three, including nested queries.
      */
-    public function toImapTokens(): array
+    public function compile(): CompiledSearch
     {
         return $this->grammar()->compile($this->wheres);
     }
 
     /**
      * Get the conditions recorded by the builder.
+     *
+     * @return list<WhereClauseInterface>
      */
     public function getWheres(): array
     {
@@ -399,13 +408,12 @@ class ImapQueryBuilder
      */
     protected function addBasicCondition(string $boolean, mixed $column, mixed $value, bool $not = false): void
     {
-        $this->wheres[] = [
-            'type' => 'basic',
-            'not' => $not,
-            'key' => Str::enum($column),
-            'value' => $this->normalizeWhereValue($value),
-            'boolean' => $boolean,
-        ];
+        $this->wheres[] = new BasicWhere(
+            key: Str::enum($column),
+            value: $this->normalizeWhereValue($value),
+            boolean: $boolean,
+            not: $not,
+        );
     }
 
     /**
@@ -445,11 +453,9 @@ class ImapQueryBuilder
 
         $callback($nested);
 
-        $this->wheres[] = [
-            'type' => 'nested',
-            'query' => $nested,
-            'boolean' => $boolean,
-        ];
+        if (! $nested->isEmpty()) {
+            $this->wheres[] = new NestedWhere($nested, $boolean);
+        }
     }
 
     /**

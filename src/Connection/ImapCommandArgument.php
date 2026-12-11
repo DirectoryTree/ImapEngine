@@ -15,18 +15,4 @@ class ImapCommandArgument
     public function __construct(
         public readonly array $parts,
     ) {}
-
-    /**
-     * Determine if any literal contains non-ASCII bytes.
-     */
-    public function hasNonAsciiLiteral(): bool
-    {
-        foreach ($this->parts as $part) {
-            if (is_array($part) && preg_match('/[\x80-\xFF]/', $part[1])) {
-                return true;
-            }
-        }
-
-        return false;
-    }
 }

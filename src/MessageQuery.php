@@ -561,7 +561,7 @@ class MessageQuery implements MessageQueryInterface
         }
 
         $response = $this->connection()->search(
-            $this->query->toImapTokens()
+            $this->query->compile()->toSearchTokens()
         );
 
         return new Collection(array_map(
@@ -588,7 +588,7 @@ class MessageQuery implements MessageQueryInterface
         $response = $this->connection()->sort(
             $this->sortKey,
             $this->sortDirection,
-            $this->query->toImapTokens()
+            $this->query->compile()->toSortTokens()
         );
 
         return new Collection(array_map(

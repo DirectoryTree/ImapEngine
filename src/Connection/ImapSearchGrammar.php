@@ -2,116 +2,97 @@
 
 namespace DirectoryTree\ImapEngine\Connection;
 
+use DirectoryTree\ImapEngine\Connection\Wheres\BasicWhere;
+use DirectoryTree\ImapEngine\Connection\Wheres\NestedWhere;
+use DirectoryTree\ImapEngine\Connection\Wheres\WhereClauseInterface;
 use DirectoryTree\ImapEngine\Support\Assert;
 use DirectoryTree\ImapEngine\Support\Str;
+use InvalidArgumentException;
 
 /**
- * Compile IMAP search conditions into a query string or command tokens.
+ * Compile IMAP search conditions into command tokens.
  */
 class ImapSearchGrammar
 {
     /**
      * Compile criteria for transmission to the server.
      *
-     * @return list<string|ImapCommandArgument>
+     * @param  list<WhereClauseInterface>  $wheres
      */
-    public function compile(array $wheres): array
+    public function compile(array $wheres): CompiledSearch
     {
-        $parts = $this->compileWhereParts($wheres);
-
-        foreach ($parts as $part) {
-            if (is_array($part)) {
-                return [new ImapCommandArgument($parts)];
-            }
-        }
-
-        return [trim(implode('', $parts), ' ')];
-    }
-
-    /**
-     * Compile the search expression into syntax and literal arguments.
-     *
-     * @return list<string|array{string, string}>
-     */
-    protected function compileWhereParts(array $wheres): array
-    {
+        $charset = null;
         $parts = [];
 
         foreach ($wheres as $where) {
-            $expression = $where['type'] === 'nested'
-                ? $this->compileNestedParts($where['query'])
-                : $this->compileBasicParts($where);
+            $expression = match (true) {
+                $where instanceof BasicWhere => $this->compileBasic($where),
+                $where instanceof NestedWhere => $where->query->compile(),
+            };
 
-            if ($parts === []) {
-                $parts = $expression;
-            } elseif ($where['boolean'] === 'OR') {
-                $parts = ['OR (', ...$parts, ') (', ...$expression, ')'];
-            } elseif ($expression !== []) {
-                array_push($parts, ' ', ...$expression);
-            }
-        }
-
-        return $parts;
-    }
-
-    /**
-     * Compile nested criteria through the nested builder's public compiler.
-     */
-    protected function compileNestedParts(ImapQueryBuilder $query): array
-    {
-        $parts = [];
-
-        foreach ($query->toImapTokens() as $token) {
-            if ($token === '') {
+            if (! $expression->parts) {
                 continue;
             }
 
-            if ($parts !== []) {
-                $parts[] = ' ';
-            }
+            $charset ??= $expression->charset;
 
-            if ($token instanceof ImapCommandArgument) {
-                array_push($parts, ...$token->parts);
+            if (! $parts) {
+                $parts = $expression->parts;
+            } elseif ($where->isOr()) {
+                $parts = ['OR (', ...$parts, ') (', ...$expression->parts, ')'];
             } else {
-                $parts[] = $token;
+                array_push($parts, ' ', ...$expression->parts);
             }
         }
 
-        return $parts;
+        if (is_string($parts[0] ?? null)) {
+            $parts[0] = ltrim($parts[0], ' ');
+        }
+
+        $last = array_key_last($parts);
+
+        if (is_string($parts[$last] ?? null)) {
+            $parts[$last] = rtrim($parts[$last], ' ');
+        }
+
+        return new CompiledSearch($parts, $charset);
     }
 
     /**
-     * Compile a basic where condition into syntax and literal arguments.
-     *
-     * @param  array{key: string, not: bool, value: RawQueryValue|string|null}  $where
-     * @return list<string|array{string, string}>
+     * Compile a basic where condition.
      */
-    protected function compileBasicParts(array $where): array
+    protected function compileBasic(BasicWhere $where): CompiledSearch
     {
-        $key = strtoupper($where['key']);
-        $part = ($where['not'] ? 'NOT ' : '').$key;
-        $value = $where['value'];
+        $key = strtoupper($where->key);
+        $part = ($where->not ? 'NOT ' : '').$key;
+        $value = $where->value;
 
         if ($value instanceof RawQueryValue) {
-            return [$part.' '.$value->value];
+            return new CompiledSearch([$part.' '.$value->value]);
         }
 
         if ($value === null) {
-            return [$part];
+            return new CompiledSearch([$part]);
         }
 
         if ($key === 'KEYWORD' || $key === 'UNKEYWORD') {
             Assert::isValidKeyword($value);
 
-            return [$part.' '.$value];
+            return new CompiledSearch([$part.' '.$value]);
         }
 
         if (in_array(explode(' ', $key, 2)[0], ['BCC', 'BODY', 'CC', 'FROM', 'HEADER', 'SUBJECT', 'TEXT', 'TO'], true)) {
-            return [$part.' ', Str::literal($value)];
+            $nonAscii = preg_match('/[^\x00-\x7F]/u', $value);
+
+            if ($nonAscii === false) {
+                throw new InvalidArgumentException('IMAP search text must be valid UTF-8.');
+            }
+
+            return new CompiledSearch([$part.' ', Str::literal($value)], $nonAscii ? 'UTF-8' : null);
         }
 
         Assert::hasNoControlCharacters($value);
 
-        return [$part.' "'.Str::toImapUtf7(Str::escape($value)).'"'];
+        return new CompiledSearch([$part.' "'.Str::toImapUtf7(Str::escape($value)).'"']);
     }
 }

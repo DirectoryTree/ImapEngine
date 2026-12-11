@@ -1,6 +1,7 @@
 <?php
 
 use DirectoryTree\ImapEngine\Collections\ResponseCollection;
+use DirectoryTree\ImapEngine\Connection\CompiledSearch;
 use DirectoryTree\ImapEngine\Connection\ImapConnection;
 use DirectoryTree\ImapEngine\Connection\ImapQueryBuilder;
 use DirectoryTree\ImapEngine\Connection\Responses\Data\ListData;
@@ -10,6 +11,8 @@ use DirectoryTree\ImapEngine\Connection\Streams\FakeStream;
 use DirectoryTree\ImapEngine\Connection\Tokens\Atom;
 use DirectoryTree\ImapEngine\Connection\Tokens\Literal;
 use DirectoryTree\ImapEngine\Connection\Tokens\Number;
+use DirectoryTree\ImapEngine\Connection\Wheres\BasicWhere;
+use DirectoryTree\ImapEngine\Connection\Wheres\NestedWhere;
 use DirectoryTree\ImapEngine\Enums\ImapFetchIdentifier;
 use DirectoryTree\ImapEngine\Enums\ImapFlag;
 use DirectoryTree\ImapEngine\Enums\ImapSortKey;
@@ -131,11 +134,20 @@ test('passthru', function () {
 
     expect($query->toImap())->toBe('');
     expect($query->isEmpty())->toBeTrue();
-    expect($query->subject('hello')->toImapTokens())->toBe(['SUBJECT "hello"']);
-    expect($query->getWheres()[0]['value'])->toBe('hello');
+    expect($query->subject('hello')->compile()->parts)->toBe(['SUBJECT ', '"hello"']);
+    $query->orWhere(fn (ImapQueryBuilder $nested) => $nested->seen());
+
+    [$basic, $nested] = $query->getWheres();
+
+    expect($basic)->toBeInstanceOf(BasicWhere::class);
+    expect($basic->value)->toBe('hello');
+    expect($basic->isOr())->toBeFalse();
+    expect($nested)->toBeInstanceOf(NestedWhere::class);
+    expect($nested->query->toImap())->toBe('SEEN');
+    expect($nested->isOr())->toBeTrue();
 });
 
-test('search and sort execute query token overrides', function () {
+test('search and sort use custom query compilation', function () {
     $stream = new FakeStream;
     $stream->open();
     $stream->feed([
@@ -154,9 +166,11 @@ test('search and sort execute query token overrides', function () {
 
     $builder = new class extends ImapQueryBuilder
     {
-        public function toImapTokens(): array
+        public function compile(): CompiledSearch
         {
-            return [...parent::toImapTokens(), 'UNSEEN'];
+            $query = parent::compile();
+
+            return new CompiledSearch([...$query->parts, ' UNSEEN'], $query->charset);
         }
     };
 
@@ -168,7 +182,7 @@ test('search and sort execute query token overrides', function () {
     $stream->assertWritten("TAG4 UID SORT (DATE) UTF-8 SEEN UNSEEN UNSEEN\r\n");
 });
 
-test('search and sort preserve literals in query token overrides', function () {
+test('search and sort preserve literals in custom query compilation', function () {
     $stream = new FakeStream;
     $stream->open();
     $stream->feed([
@@ -191,9 +205,11 @@ test('search and sort preserve literals in query token overrides', function () {
 
     $builder = new class extends ImapQueryBuilder
     {
-        public function toImapTokens(): array
+        public function compile(): CompiledSearch
         {
-            return [...parent::toImapTokens(), 'UNSEEN'];
+            $query = parent::compile();
+
+            return new CompiledSearch([...$query->parts, ' UNSEEN'], $query->charset);
         }
     };
 
