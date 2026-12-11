@@ -230,7 +230,7 @@ interface ConnectionInterface
      *
      * @param  array<string|array{string, string}|ImapCommandArgument>  $tokens
      */
-    public function send(string $name, array $tokens = [], ?string &$tag = null): void;
+    public function send(string $name, #[SensitiveParameter] array $tokens = [], ?string &$tag = null): void;
 
     /**
      * Send a "SELECT" command.

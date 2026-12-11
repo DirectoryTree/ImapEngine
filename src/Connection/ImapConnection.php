@@ -183,9 +183,7 @@ class ImapConnection implements ConnectionInterface
     {
         $this->send('LOGIN', Str::literal([$user, $password]), $tag);
 
-        return $this->assertTaggedResponse($tag, fn (TaggedResponse $response) => (
-            ImapCommandException::make($this->result->command()->redacted(), $response)
-        ));
+        return $this->assertTaggedResponse($tag);
     }
 
     /**
@@ -203,9 +201,7 @@ class ImapConnection implements ConnectionInterface
     {
         $this->send('AUTHENTICATE', ['XOAUTH2', Str::credentials($user, $token)], $tag);
 
-        return $this->assertTaggedResponse($tag, fn (TaggedResponse $response) => (
-            ImapCommandException::make($this->result->command()->redacted(), $response)
-        ));
+        return $this->assertTaggedResponse($tag);
     }
 
     /**
@@ -623,7 +619,7 @@ class ImapConnection implements ConnectionInterface
      *
      * @param-out string $tag
      */
-    public function send(string $name, array $tokens = [], ?string &$tag = null): void
+    public function send(string $name, #[SensitiveParameter] array $tokens = [], ?string &$tag = null): void
     {
         if (! $tag) {
             $tag = 'TAG'.++$this->sequence;
@@ -729,7 +725,7 @@ class ImapConnection implements ConnectionInterface
     /**
      * Assert the next response is a successful tagged response.
      */
-    protected function assertTaggedResponse(string $tag, ?callable $exception = null): TaggedResponse
+    protected function assertTaggedResponse(string $tag): TaggedResponse
     {
         /** @var TaggedResponse $response */
         $response = $this->assertNextResponse(
@@ -739,7 +735,7 @@ class ImapConnection implements ConnectionInterface
             fn (TaggedResponse $response) => (
                 $response->successful()
             ),
-            $exception ?? fn (TaggedResponse $response) => (
+            fn (TaggedResponse $response) => (
                 ImapCommandException::make($this->result->command(), $response)
             ),
         );
@@ -750,12 +746,8 @@ class ImapConnection implements ConnectionInterface
     /**
      * Assert the server is ready to receive literal data.
      */
-    protected function assertContinuationResponse(ImapCommand $command): void
+    protected function assertContinuationResponse(#[SensitiveParameter] ImapCommand $command): void
     {
-        if (in_array(strtoupper($command->command()), ['LOGIN', 'AUTHENTICATE'], true)) {
-            $command = $command->redacted();
-        }
-
         $this->assertNextResponse(
             fn (Response $response) => (
                 $response instanceof ContinuationResponse || (

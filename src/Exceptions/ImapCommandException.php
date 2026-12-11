@@ -4,6 +4,7 @@ namespace DirectoryTree\ImapEngine\Exceptions;
 
 use DirectoryTree\ImapEngine\Connection\ImapCommand;
 use DirectoryTree\ImapEngine\Connection\Responses\Response;
+use SensitiveParameter;
 
 class ImapCommandException extends Exception
 {
@@ -20,8 +21,12 @@ class ImapCommandException extends Exception
     /**
      * Make a new instance from a failed command and response.
      */
-    public static function make(ImapCommand $command, Response $response): static
+    public static function make(#[SensitiveParameter] ImapCommand $command, Response $response): static
     {
+        if ($command->isSensitive()) {
+            $command = $command->redacted();
+        }
+
         $exception = new static(sprintf('IMAP command "%s" failed. Response: "%s"', $command, $response));
 
         $exception->command = $command;

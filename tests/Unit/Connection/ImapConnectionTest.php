@@ -163,6 +163,33 @@ test('login redacts credentials when the server rejects a literal', function () 
     $stream->assertNotWritten('café-password');
 });
 
+test('a rejected login literal hides command arguments in the stack trace', function () {
+    $stream = new FakeStream;
+    $stream->open();
+    $stream->feed([
+        '* OK Welcome to IMAP',
+        'TAG1 NO Authentication unavailable',
+    ]);
+
+    $connection = new ImapConnection($stream);
+    $connection->connect('imap.example.com');
+
+    $ignoreArgs = ini_set('zend.exception_ignore_args', '0');
+
+    try {
+        expect(fn () => $connection->login('username', 'café-password'))
+            ->toThrow(function (ImapCommandException $exception) {
+                $arguments = array_column($exception->getTrace(), 'args', 'function');
+
+                expect($arguments['make'][0])->toBeInstanceOf(SensitiveParameterValue::class);
+                expect($arguments['assertContinuationResponse'][0])->toBeInstanceOf(SensitiveParameterValue::class);
+                expect($arguments['send'][1])->toBeInstanceOf(SensitiveParameterValue::class);
+            });
+    } finally {
+        ini_set('zend.exception_ignore_args', $ignoreArgs);
+    }
+})->skip(PHP_VERSION_ID < 80200);
+
 test('logout success', function () {
     $stream = new FakeStream;
     $stream->open();

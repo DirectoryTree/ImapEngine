@@ -115,6 +115,14 @@ class ImapCommand implements Stringable
     }
 
     /**
+     * Determine if the command contains sensitive arguments.
+     */
+    public function isSensitive(): bool
+    {
+        return in_array(strtoupper($this->command), ['LOGIN', 'AUTHENTICATE'], true);
+    }
+
+    /**
      * Get a redacted version of the command for safe exposure.
      */
     public function redacted(): ImapCommand
