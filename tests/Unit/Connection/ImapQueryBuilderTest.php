@@ -26,6 +26,29 @@ test('compiles a single basic where condition', function () {
     expect($builder->toImap())->toBe('SUBJECT "hello"');
 });
 
+test('subclasses inherit literal compilation', function () {
+    $builder = new class extends ImapQueryBuilder {};
+
+    $compiled = $builder->subject("first\nsecond")->compile();
+
+    expect($compiled->parts)->toBe(['SUBJECT ', ['{12}', "first\nsecond"]]);
+});
+
+test('compilation records the charset from nested text criteria', function (string $subject, ?string $charset) {
+    $query = (new ImapQueryBuilder)->where(fn ($nested) => $nested->subject($subject))->seen();
+
+    expect($query->compile()->charset)->toBe($charset);
+})->with([
+    ["first\nsecond", null],
+    ['café', 'UTF-8'],
+]);
+
+test('compilation rejects text that cannot be declared as UTF-8', function () {
+    $query = (new ImapQueryBuilder)->subject("caf\xe9");
+
+    expect(fn () => $query->compile())->toThrow(InvalidArgumentException::class, 'IMAP search text must be valid UTF-8.');
+});
+
 test('compiles a single criteria', function () {
     $builder = new ImapQueryBuilder;
 
@@ -107,7 +130,7 @@ test('compiles an empty string value', function () {
 
     $builder->where('subject', ''); // empty string
 
-    expect($builder->toImap())->toBe('SUBJECT');
+    expect($builder->toImap())->toBe('SUBJECT ""');
 });
 
 test('compiles a null value', function () {
@@ -135,6 +158,22 @@ test('compiles nested closure that has no conditions', function () {
         });
 
     expect($builder->toImap())->toBe('SUBJECT "test"');
+});
+
+test('ignores an empty nested OR group', function () {
+    $query = (new ImapQueryBuilder)->seen()->orWhere(function (ImapQueryBuilder $nested) {
+        // No conditions.
+    });
+
+    expect($query->toImap())->toBe('SEEN');
+});
+
+test('ignores deeply nested empty groups alongside valid criteria', function () {
+    $query = (new ImapQueryBuilder)
+        ->where(fn ($nested) => $nested->where(fn () => null))
+        ->orWhere('SEEN');
+
+    expect($query->toImap())->toBe('SEEN');
 });
 
 test('compiles deeply nested closures', function () {
@@ -185,15 +224,15 @@ test('escapes double quotes in search value', function () {
     expect($builder->toImap())->toBe('SUBJECT "He said \\"Hello\\""');
 });
 
-test('removes newlines and carriage returns in search value', function () {
+test('renders newline and carriage return bytes in a literal', function () {
     $builder = new ImapQueryBuilder;
 
     $builder->where('body', "Line one\nLine two\rLine three");
 
-    expect($builder->toImap())->toBe('BODY "Line oneLine twoLine three"');
+    expect($builder->toImap())->toBe("BODY {28}\r\nLine one\nLine two\rLine three");
 });
 
-test('escapes multiple special characters', function () {
+test('preserves quotes and backslashes inside a rendered literal', function () {
     $builder = new ImapQueryBuilder;
 
     // Special characters: double quotes, newlines, backslash
@@ -201,7 +240,7 @@ test('escapes multiple special characters', function () {
 
     $builder->where('subject', $value);
 
-    expect($builder->toImap())->toBe('SUBJECT "Foo \\"Bar\\"Baz\\\\Zot"');
+    expect($builder->toImap())->toBe("SUBJECT {17}\r\n".$value);
 });
 
 test('compiles a SINCE condition with unquoted date', function () {
@@ -320,12 +359,24 @@ test('compiles LARGER and SMALLER conditions together', function () {
 });
 
 test('compiles KEYWORD condition', function () {
-    expect((new ImapQueryBuilder)->keyword('important')->toImap())->toBe('KEYWORD "important"');
+    expect((new ImapQueryBuilder)->keyword('important')->toImap())->toBe('KEYWORD important');
 });
 
 test('compiles UNKEYWORD condition', function () {
-    expect((new ImapQueryBuilder)->unkeyword('important')->toImap())->toBe('UNKEYWORD "important"');
+    expect((new ImapQueryBuilder)->unkeyword('important')->toImap())->toBe('UNKEYWORD important');
 });
+
+test('sends search keywords as atoms', function () {
+    $builder = (new ImapQueryBuilder)->keyword('important')->unkeyword('$Junk');
+
+    expect($builder->compile()->parts)->toBe(['KEYWORD important', ' ', 'UNKEYWORD $Junk']);
+});
+
+test('rejects malformed search keywords', function (string $keyword) {
+    $builder = (new ImapQueryBuilder)->keyword($keyword);
+
+    expect(fn () => $builder->compile())->toThrow(InvalidArgumentException::class);
+})->with(['two words', '\\Seen', "first\nsecond"]);
 
 test('compiles a SENTON condition with unquoted date', function () {
     expect((new ImapQueryBuilder)->sentOn(Carbon::create(2024, 4, 4))->toImap())->toBe('SENTON 04-Apr-2024');

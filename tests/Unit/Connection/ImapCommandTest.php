@@ -2,6 +2,27 @@
 
 use DirectoryTree\ImapEngine\Connection\ImapCommand;
 use DirectoryTree\ImapEngine\Connection\ImapCommandLine;
+use DirectoryTree\ImapEngine\Connection\Responses\Response;
+use DirectoryTree\ImapEngine\Exceptions\ImapCommandException;
+
+test('command exceptions redact authentication arguments without changing the original command', function (string $name) {
+    $command = new ImapCommand('A001', $name, ['user', 'secret']);
+
+    $exception = ImapCommandException::make($command, new Response([]));
+
+    expect($exception->getMessage())->toContain("A001 {$name} [redacted] [redacted]");
+    expect($exception->command()->tokens())->toBe(['[redacted]', '[redacted]']);
+    expect($command->tokens())->toBe(['user', 'secret']);
+})->with(['login', 'Authenticate']);
+
+test('command exceptions preserve ordinary command arguments', function () {
+    $command = new ImapCommand('A001', 'SELECT', ['INBOX']);
+
+    $exception = ImapCommandException::make($command, new Response([]));
+
+    expect($exception->getMessage())->toContain('A001 SELECT INBOX');
+    expect($exception->command())->toBe($command);
+});
 
 test('compile rejects control characters in command syntax', function (string $tag, string $command, array $tokens) {
     expect(fn () => (new ImapCommand($tag, $command, $tokens))->compile())

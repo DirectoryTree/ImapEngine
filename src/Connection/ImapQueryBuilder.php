@@ -6,6 +6,9 @@ use BackedEnum;
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
 use DateTimeInterface;
+use DirectoryTree\ImapEngine\Connection\Wheres\BasicWhere;
+use DirectoryTree\ImapEngine\Connection\Wheres\NestedWhere;
+use DirectoryTree\ImapEngine\Connection\Wheres\WhereClauseInterface;
 use DirectoryTree\ImapEngine\Enums\ImapSearchKey;
 use DirectoryTree\ImapEngine\Support\Str;
 
@@ -18,6 +21,8 @@ class ImapQueryBuilder
 
     /**
      * The where conditions for the query.
+     *
+     * @var list<WhereClauseInterface>
      */
     protected array $wheres = [];
 
@@ -353,11 +358,41 @@ class ImapQueryBuilder
     }
 
     /**
-     * Transform the instance into an IMAP-compatible query string.
+     * Compile the criteria as a single query string.
      */
     public function toImap(): string
     {
-        return $this->compileWheres($this->wheres);
+        $criteria = new ImapCommandArgument($this->compile()->parts);
+
+        return ltrim((string) new ImapCommand('', '', [$criteria]), ' ');
+    }
+
+    /**
+     * Compile the criteria and charset for rendering, SEARCH, and SORT.
+     *
+     * Override this method to customize all three, including nested queries.
+     */
+    public function compile(): CompiledSearch
+    {
+        return $this->grammar()->compile($this->wheres);
+    }
+
+    /**
+     * Get the conditions recorded by the builder.
+     *
+     * @return list<WhereClauseInterface>
+     */
+    public function getWheres(): array
+    {
+        return $this->wheres;
+    }
+
+    /**
+     * Get the grammar used to compile search conditions.
+     */
+    protected function grammar(): ImapSearchGrammar
+    {
+        return new ImapSearchGrammar;
     }
 
     /**
@@ -373,23 +408,18 @@ class ImapQueryBuilder
      */
     protected function addBasicCondition(string $boolean, mixed $column, mixed $value, bool $not = false): void
     {
-        $value = $this->prepareWhereValue($value);
-
-        $column = Str::enum($column);
-
-        $this->wheres[] = [
-            'type' => 'basic',
-            'not' => $not,
-            'key' => $column,
-            'value' => $value,
-            'boolean' => $boolean,
-        ];
+        $this->wheres[] = new BasicWhere(
+            key: Str::enum($column),
+            value: $this->normalizeWhereValue($value),
+            boolean: $boolean,
+            not: $not,
+        );
     }
 
     /**
-     * Prepare the where value, escaping it as needed.
+     * Normalize the where value for compilation.
      */
-    protected function prepareWhereValue(mixed $value): RawQueryValue|string|null
+    protected function normalizeWhereValue(mixed $value): RawQueryValue|string|null
     {
         if (is_null($value)) {
             return null;
@@ -411,7 +441,7 @@ class ImapQueryBuilder
             $value = $value->format($this->dateFormat);
         }
 
-        return Str::escape($value);
+        return $value;
     }
 
     /**
@@ -423,11 +453,7 @@ class ImapQueryBuilder
 
         $callback($nested);
 
-        $this->wheres[] = [
-            'type' => 'nested',
-            'query' => $nested,
-            'boolean' => $boolean,
-        ];
+        $this->wheres[] = new NestedWhere($nested, $boolean);
     }
 
     /**
@@ -440,88 +466,5 @@ class ImapQueryBuilder
         }
 
         return Carbon::parse($date);
-    }
-
-    /**
-     * Build a single expression node from a basic or nested where.
-     *
-     * @param  array{type: 'basic'|'nested', boolean: 'AND'|'OR', query: ImapQueryBuilder}  $where
-     */
-    protected function makeExpressionNode(array $where): array
-    {
-        return match ($where['type']) {
-            'basic' => [
-                'expr' => $this->compileBasic($where),
-                'boolean' => $where['boolean'],
-            ],
-
-            'nested' => [
-                'expr' => $where['query']->toImap(),
-                'boolean' => $where['boolean'],
-            ]
-        };
-    }
-
-    /**
-     * Merge the existing expression with the next expression, respecting the boolean operator.
-     *
-     * @param  'AND'|'OR'  $boolean
-     */
-    protected function mergeExpressions(string $existing, string $next, string $boolean): string
-    {
-        return match ($boolean) {
-            // AND is implicit – just append.
-            'AND' => $existing.' '.$next,
-
-            // IMAP's OR is binary; nest accordingly.
-            'OR' => 'OR ('.$existing.') ('.$next.')',
-        };
-    }
-
-    /**
-     * Recursively compile the wheres array into an IMAP-compatible string.
-     */
-    protected function compileWheres(array $wheres): string
-    {
-        if (empty($wheres)) {
-            return '';
-        }
-
-        // Convert each "where" into a node for later merging.
-        $exprNodes = array_map(fn (array $where) => (
-            $this->makeExpressionNode($where)
-        ), $wheres);
-
-        // Start with the first expression.
-        $combined = array_shift($exprNodes)['expr'];
-
-        // Merge the rest of the expressions.
-        foreach ($exprNodes as $node) {
-            $combined = $this->mergeExpressions(
-                $combined, $node['expr'], $node['boolean']
-            );
-        }
-
-        return trim($combined);
-    }
-
-    /**
-     * Compile a basic where condition into an IMAP-compatible string.
-     */
-    protected function compileBasic(array $where): string
-    {
-        $part = strtoupper($where['key']);
-
-        if ($where['value'] instanceof RawQueryValue) {
-            $part .= ' '.$where['value']->value;
-        } elseif ($where['value']) {
-            $part .= ' "'.Str::toImapUtf7($where['value']).'"';
-        }
-
-        if ($where['not']) {
-            $part = 'NOT '.$part;
-        }
-
-        return $part;
     }
 }

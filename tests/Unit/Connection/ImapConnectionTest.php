@@ -146,6 +146,50 @@ test('login failure', function () {
     $connection->login('foo', 'bar');
 })->throws(ImapCommandException::class, 'IMAP command "TAG1 LOGIN [redacted] [redacted]" failed. Response: "TAG1 BAD Authentication failed"');
 
+test('login redacts credentials when the server rejects a literal', function () {
+    $stream = new FakeStream;
+    $stream->open();
+    $stream->feed([
+        '* OK Welcome to IMAP',
+        'TAG1 NO Authentication unavailable',
+    ]);
+
+    $connection = new ImapConnection($stream);
+    $connection->connect('imap.example.com');
+
+    expect(fn () => $connection->login('username', 'café-password'))
+        ->toThrow(ImapCommandException::class, "TAG1 LOGIN [redacted] [redacted]\r\n[redacted]");
+
+    $stream->assertNotWritten('café-password');
+});
+
+test('a rejected login literal hides command arguments in the stack trace', function () {
+    $stream = new FakeStream;
+    $stream->open();
+    $stream->feed([
+        '* OK Welcome to IMAP',
+        'TAG1 NO Authentication unavailable',
+    ]);
+
+    $connection = new ImapConnection($stream);
+    $connection->connect('imap.example.com');
+
+    $ignoreArgs = ini_set('zend.exception_ignore_args', '0');
+
+    try {
+        expect(fn () => $connection->login('username', 'café-password'))
+            ->toThrow(function (ImapCommandException $exception) {
+                $arguments = array_column($exception->getTrace(), 'args', 'function');
+
+                expect($arguments['make'][0])->toBeInstanceOf(SensitiveParameterValue::class);
+                expect($arguments['assertContinuationResponse'][0])->toBeInstanceOf(SensitiveParameterValue::class);
+                expect($arguments['send'][1])->toBeInstanceOf(SensitiveParameterValue::class);
+            });
+    } finally {
+        ini_set('zend.exception_ignore_args', $ignoreArgs);
+    }
+})->skip(PHP_VERSION_ID < 80200);
+
 test('logout success', function () {
     $stream = new FakeStream;
     $stream->open();
@@ -759,6 +803,26 @@ test('sizes fetch', function () {
 
     expect((string) $responses->first())->toBe('* 1 FETCH (UID 1 RFC822.SIZE 1024)');
 });
+
+test('search sends literal arguments as supplied', function (array $params, string $expected) {
+    $stream = new FakeStream;
+    $stream->open();
+    $stream->feed([
+        '* OK Welcome to IMAP',
+        '+ Ready for literal data',
+        '* SEARCH',
+        'TAG1 OK SEARCH completed',
+    ]);
+
+    $connection = new ImapConnection($stream);
+    $connection->connect('imap.example.com');
+    $connection->search($params);
+
+    $stream->assertWritten("TAG1 UID SEARCH {$expected}\r\n");
+})->with([
+    [['CHARSET', 'ISO-8859-1', 'SUBJECT', Str::literal("caf\xe9")], 'CHARSET ISO-8859-1 SUBJECT {4}'],
+    [['SUBJECT', Str::literal('café')], 'SUBJECT {5}'],
+]);
 
 test('search', function () {
     $stream = new FakeStream;
