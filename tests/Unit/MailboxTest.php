@@ -96,7 +96,7 @@ test('serializing a mailbox clears connection state on restore', function () {
     $inbox = new Folder($mailbox, 'INBOX');
     $mailbox->select($inbox);
 
-    expect($mailbox->capabilities())->toBe(['IMAP4rev1', 'IDLE']);
+    expect($mailbox->capabilities()->all())->toBe(['IMAP4REV1', 'IDLE']);
 
     $restored = unserialize(serialize($mailbox));
 
@@ -112,7 +112,7 @@ test('serializing a mailbox clears connection state on restore', function () {
         'TAG2 OK CAPABILITY completed',
     ]));
 
-    expect($restored->capabilities())->toBe(['IMAP4rev1', 'UIDPLUS']);
+    expect($restored->capabilities()->all())->toBe(['IMAP4REV1', 'UIDPLUS']);
 });
 
 test('connect', function () {
@@ -140,7 +140,19 @@ test('connect uses XOAUTH2 for OAuth authentication', function () {
 
     $credentials = base64_encode("user=foo\x01auth=Bearer token\x01\x01");
 
-    $stream->assertWritten("TAG1 AUTHENTICATE XOAUTH2\r\n{$credentials}\r\n");
+    $stream->assertWritten("TAG1 AUTHENTICATE XOAUTH2\r\n");
+    $stream->assertWritten("{$credentials}\r\n");
+});
+
+test('connect rejects a missing OAuth token before authentication', function () {
+    $stream = new FakeStream;
+    $stream->feed('* OK Welcome to IMAP');
+
+    $mailbox = Mailbox::make(['authentication' => 'xoauth2', 'password' => null]);
+
+    expect(fn () => $mailbox->connect(new ImapConnection($stream)))->toThrow(TypeError::class);
+
+    $stream->assertNotWritten('AUTHENTICATE');
 });
 
 test('reconnect preserves the mailbox and its folders while updating only the password', function (?string $password, string $expectedPassword) {

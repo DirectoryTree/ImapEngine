@@ -9,13 +9,13 @@ use DirectoryTree\ImapEngine\Connection\Loggers\EchoLogger;
 use DirectoryTree\ImapEngine\Connection\Loggers\FileLogger;
 use DirectoryTree\ImapEngine\Connection\Streams\ImapStream;
 use DirectoryTree\ImapEngine\Connection\Tokens\Token;
-use DirectoryTree\ImapEngine\Enums\ImapAuthMechanism;
 use DirectoryTree\ImapEngine\Exceptions\ImapCapabilityException;
 use DirectoryTree\ImapEngine\Selection\OptionInterface;
 use DirectoryTree\ImapEngine\Selection\RequiresEnablementInterface;
 use DirectoryTree\ImapEngine\Selection\Result;
 use Exception;
 use InvalidArgumentException;
+use SensitiveParameter;
 use Throwable;
 
 class Mailbox implements MailboxInterface
@@ -148,7 +148,7 @@ class Mailbox implements MailboxInterface
     /**
      * {@inheritDoc}
      */
-    public function reconnect(?string $password = null): void
+    public function reconnect(#[SensitiveParameter] ?string $password = null): void
     {
         $this->disconnect();
 
@@ -190,7 +190,7 @@ class Mailbox implements MailboxInterface
             $this->authenticate();
         } catch (Throwable $e) {
             $this->connection->disconnect();
-            $this->connection = null;
+            $this->reset();
 
             throw $e;
         }
@@ -206,6 +206,10 @@ class Mailbox implements MailboxInterface
 
         match ($this->config('authentication')) {
             'login' => $this->connection->login($username, $password),
+            'external' => (new Authentication(
+                $this->connection,
+                new Authentication\External($username),
+            ))->authenticate(),
             'xoauth2' => (new Authentication(
                 $this->connection,
                 new Authentication\XOAuth2($username, $password),

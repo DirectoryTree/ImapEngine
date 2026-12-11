@@ -3,6 +3,8 @@
 namespace DirectoryTree\ImapEngine\Authentication;
 
 use DirectoryTree\ImapEngine\AuthenticatorInterface;
+use DirectoryTree\ImapEngine\Enums\ImapAuthMechanism;
+use SensitiveParameter;
 
 class XOAuth2 implements AuthenticatorInterface
 {
@@ -11,7 +13,7 @@ class XOAuth2 implements AuthenticatorInterface
      */
     public function __construct(
         protected string $user,
-        protected string $token,
+        #[SensitiveParameter] protected string $token,
     ) {}
 
     /**
@@ -19,7 +21,7 @@ class XOAuth2 implements AuthenticatorInterface
      */
     public function mechanism(): string
     {
-        return 'XOAUTH2';
+        return ImapAuthMechanism::XOAuth2->value;
     }
 
     /**

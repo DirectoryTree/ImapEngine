@@ -4,6 +4,7 @@ namespace DirectoryTree\ImapEngine;
 
 use DirectoryTree\ImapEngine\Connection\ConnectionInterface;
 use DirectoryTree\ImapEngine\Connection\Responses\TaggedResponse;
+use SensitiveParameterValue;
 use Throwable;
 
 class Authentication
@@ -46,7 +47,8 @@ class Authentication
                 throw $e;
             }
 
-            $exchange->send($answer);
+            // Generator::send() would otherwise expose the reply in exception traces.
+            $exchange->send($answer === null ? null : new SensitiveParameterValue($answer));
         }
 
         return $exchange->getReturn();

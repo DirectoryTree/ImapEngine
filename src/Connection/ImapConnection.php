@@ -37,6 +37,7 @@ use Generator;
 use InvalidArgumentException;
 use LogicException;
 use SensitiveParameter;
+use SensitiveParameterValue;
 use Throwable;
 
 class ImapConnection implements ConnectionInterface
@@ -257,8 +258,12 @@ class ImapConnection implements ConnectionInterface
     /**
      * {@inheritDoc}
      */
-    public function authenticate(string $mechanism, ?string $initial = null): Generator
+    public function authenticate(string $mechanism, #[SensitiveParameter] ?string $initial = null): Generator
     {
+        if ($mechanism === ImapAuthMechanism::External->value && empty($this->stream->meta()['crypto']['protocol'])) {
+            throw new LogicException('EXTERNAL authentication requires a TLS connection.');
+        }
+
         $tokens = [CommandArgument::mechanism($mechanism)];
 
         if ($initial !== null) {
@@ -280,6 +285,10 @@ class ImapConnection implements ConnectionInterface
             }
 
             $answer = yield base64_decode(trim(substr((string) $response, 1)));
+
+            if ($answer instanceof SensitiveParameterValue) {
+                $answer = $answer->getValue();
+            }
 
             $this->write($answer === null ? '*' : base64_encode($answer), sensitive: true);
         }
@@ -711,7 +720,7 @@ class ImapConnection implements ConnectionInterface
         $this->setResult(new Result($command));
 
         foreach ($command->compile() as $line) {
-            $this->write($line->value, sensitive: in_array($name, ['LOGIN', 'AUTHENTICATE']));
+            $this->write($line->value, sensitive: $command->isSensitive());
 
             if ($line->synchronizing) {
                 $this->assertContinuationResponse($command);
@@ -722,7 +731,7 @@ class ImapConnection implements ConnectionInterface
     /**
      * {@inheritDoc}
      */
-    public function write(string $data, bool $sensitive = false): void
+    public function write(#[SensitiveParameter] string $data, bool $sensitive = false): void
     {
         if ($this->stream->fwrite($data."\r\n") === false) {
             throw new ImapStreamException('Failed to write data to stream');
@@ -850,10 +859,7 @@ class ImapConnection implements ConnectionInterface
                 )
             ),
             fn (Response $response) => $response instanceof ContinuationResponse,
-            fn (Response $response) => ImapCommandException::make(
-                in_array($command->command(), ['LOGIN', 'AUTHENTICATE']) ? $command->redacted() : $command,
-                $response,
-            ),
+            fn (Response $response) => ImapCommandException::make($command, $response),
         );
     }
 

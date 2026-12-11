@@ -21,6 +21,7 @@ use DirectoryTree\ImapEngine\Store\ModifierInterface as StoreModifierInterface;
 use DirectoryTree\ImapEngine\StoreResult;
 use Generator;
 use SensitiveParameter;
+use SensitiveParameterValue;
 
 interface ConnectionInterface
 {
@@ -51,7 +52,7 @@ interface ConnectionInterface
      *
      * This bypasses command tagging and the active IDLE guard.
      */
-    public function write(string $data, bool $sensitive = false): void;
+    public function write(#[SensitiveParameter] string $data, bool $sensitive = false): void;
 
     /**
      * Get the underlying stream for low-level transport access.
@@ -85,12 +86,12 @@ interface ConnectionInterface
      * Yields decoded challenges and accepts replies through Generator::send().
      * Sending null cancels the exchange.
      *
-     * @return Generator<int, string, ?string, TaggedResponse>
+     * @return Generator<int, string, string|SensitiveParameterValue|null, TaggedResponse>
      *
      * @see https://datatracker.ietf.org/doc/html/rfc4959
      * @see https://datatracker.ietf.org/doc/html/rfc9051#name-authenticate-command
      */
-    public function authenticate(string $mechanism, ?string $initial = null): Generator;
+    public function authenticate(string $mechanism, #[SensitiveParameter] ?string $initial = null): Generator;
 
     /**
      * Send a "STARTTLS" command.
@@ -148,7 +149,7 @@ interface ConnectionInterface
      * Execute a search request, returning UIDs by default.
      * The charset is omitted by default and must remain omitted after enabling UTF8=ACCEPT.
      *
-     * @param  array<string|array{string, string}|ImapCommandArgument>  $params  Command arguments, including a CHARSET clause when needed.
+     * @param  array<string|array{string, string}|ImapCommandArgument>  $criteria
      *
      * @see https://datatracker.ietf.org/doc/html/rfc9051#name-search-command
      */
@@ -159,7 +160,7 @@ interface ConnectionInterface
      *
      * Execute a sort request using RFC 5256, returning UIDs by default.
      *
-     * @param  array<string|array{string, string}|ImapCommandArgument>  $params
+     * @param  array<string|array{string, string}|ImapCommandArgument>  $criteria
      *
      * @see https://datatracker.ietf.org/doc/html/rfc5256
      */
@@ -182,8 +183,6 @@ interface ConnectionInterface
      * Fetch one or more items or an ALL, FAST, or FULL macro.
      * Message sets accept an ID, an array of IDs, or a sequence string such as '1:*'.
      *
-     * @return ResponseCollection<array-key, UntaggedResponse>
-     *
      * @see https://datatracker.ietf.org/doc/html/rfc9051#name-fetch-command
      * @see https://datatracker.ietf.org/doc/html/rfc7162#section-3.1.4
      */
@@ -201,8 +200,6 @@ interface ConnectionInterface
      *
      * Select the specified folder.
      *
-     * @return ResponseCollection<array-key, UntaggedResponse>
-     *
      * @see https://datatracker.ietf.org/doc/html/rfc9051#name-select-command
      */
     public function select(string $folder = 'INBOX', OptionInterface ...$options): SelectionResult;
@@ -211,8 +208,6 @@ interface ConnectionInterface
      * Send a "EXAMINE" command.
      *
      * Examine a given folder.
-     *
-     * @return ResponseCollection<array-key, UntaggedResponse>
      *
      * @see https://datatracker.ietf.org/doc/html/rfc9051#name-examine-command
      */
@@ -245,8 +240,6 @@ interface ConnectionInterface
      * Send a "STORE" command.
      *
      * Add, remove, or replace message flags using '+', '-', or null as the mode.
-     *
-     * @return ResponseCollection<array-key, UntaggedResponse>
      *
      * @see https://datatracker.ietf.org/doc/html/rfc9051#name-store-command
      * @see https://datatracker.ietf.org/doc/html/rfc7162#section-3.1.3

@@ -16,6 +16,7 @@ use DirectoryTree\ImapEngine\MailboxInterface;
 use DirectoryTree\ImapEngine\Selection\OptionInterface;
 use DirectoryTree\ImapEngine\Selection\RequiresEnablementInterface;
 use DirectoryTree\ImapEngine\Selection\Result;
+use SensitiveParameter;
 
 class FakeMailbox implements MailboxInterface
 {
@@ -117,7 +118,7 @@ class FakeMailbox implements MailboxInterface
     /**
      * {@inheritDoc}
      */
-    public function reconnect(?string $password = null): void
+    public function reconnect(#[SensitiveParameter] ?string $password = null): void
     {
         if ($password !== null) {
             $this->config['password'] = $password;

@@ -6,6 +6,7 @@ use DirectoryTree\ImapEngine\Collections\ResponseCollection;
 use DirectoryTree\ImapEngine\Connection\ConnectionInterface;
 use DirectoryTree\ImapEngine\Selection\OptionInterface;
 use DirectoryTree\ImapEngine\Selection\Result;
+use SensitiveParameter;
 
 interface MailboxInterface
 {
@@ -35,7 +36,7 @@ interface MailboxInterface
      * A null password retains the current credentials. A replacement is retained
      * for subsequent connections, even if authentication fails.
      */
-    public function reconnect(?string $password = null): void;
+    public function reconnect(#[SensitiveParameter] ?string $password = null): void;
 
     /**
      * Connect to the server.
@@ -59,8 +60,6 @@ interface MailboxInterface
 
     /**
      * Get the mailbox's capabilities.
-     *
-     * @return string[]
      */
     public function capabilities(): Capabilities;
 

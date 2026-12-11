@@ -1,6 +1,7 @@
 <?php
 
 use DirectoryTree\ImapEngine\Authentication;
+use DirectoryTree\ImapEngine\Authentication\External;
 use DirectoryTree\ImapEngine\Authentication\XOAuth2;
 use DirectoryTree\ImapEngine\AuthenticatorInterface;
 use DirectoryTree\ImapEngine\Connection\ImapConnection;
@@ -36,6 +37,24 @@ test('oauth authentication optionally includes an initial response and redacts c
     expect($response->successful())->toBeTrue();
     $logger->assertSent('[redacted]', $initialResponse ? 1 : 2);
 })->with([false, true]);
+
+test('oauth protects the challenge response in exception traces', function () {
+    $connection = ImapConnection::fake(['* OK Welcome', '+', 'TAG1 NO Authentication failed']);
+    $connection->connect('localhost');
+    $authentication = new Authentication($connection, new XOAuth2('foo', 'secret'));
+
+    $ignoreArgs = ini_set('zend.exception_ignore_args', '0');
+
+    try {
+        expect(fn () => $authentication->authenticate())->toThrow(function (ImapCommandException $e) {
+            $arguments = array_column($e->getTrace(), 'args', 'function');
+
+            expect($arguments['send'][0])->toBeInstanceOf(SensitiveParameterValue::class);
+        });
+    } finally {
+        ini_set('zend.exception_ignore_args', $ignoreArgs);
+    }
+});
 
 test('oauth acknowledges an error challenge with an empty continuation and consumes completion', function (bool $initialResponse) {
     $stream = new FakeStream;
@@ -119,27 +138,10 @@ test('authentication encodes an empty initial response as equals', function () {
         'TAG1 OK Authenticated',
     ]);
 
-    $authenticator = new class implements AuthenticatorInterface
-    {
-        public function mechanism(): string
-        {
-            return 'EXTERNAL';
-        }
-
-        public function initial(): string
-        {
-            return '';
-        }
-
-        public function respond(string $challenge): string
-        {
-            return '';
-        }
-    };
-
     $connection = new ImapConnection($stream);
-    $connection->connect('imap.example.com');
-    (new Authentication($connection, $authenticator))->authenticate(initial: true);
+    $connection->connect('imap.example.com', options: ['encryption' => 'tls']);
+
+    (new Authentication($connection, new External))->authenticate(initial: true);
 
     $stream->assertWritten("TAG1 AUTHENTICATE EXTERNAL =\r\n");
 });

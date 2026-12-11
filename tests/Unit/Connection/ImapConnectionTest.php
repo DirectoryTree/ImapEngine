@@ -2,14 +2,15 @@
 
 use DirectoryTree\ImapEngine\AppendResult;
 use DirectoryTree\ImapEngine\Authentication;
+use DirectoryTree\ImapEngine\Authentication\External;
 use DirectoryTree\ImapEngine\Authentication\XOAuth2;
+use DirectoryTree\ImapEngine\Connection\CommandArgument;
 use DirectoryTree\ImapEngine\Connection\ImapConnection;
 use DirectoryTree\ImapEngine\Connection\ImapQueryBuilder;
 use DirectoryTree\ImapEngine\Connection\Loggers\LoggerInterface;
 use DirectoryTree\ImapEngine\Connection\Responses\UntaggedResponse;
 use DirectoryTree\ImapEngine\Connection\Streams\FakeStream;
 use DirectoryTree\ImapEngine\Connection\Streams\ImapStream;
-use DirectoryTree\ImapEngine\Enums\ImapAuthMechanism;
 use DirectoryTree\ImapEngine\Enums\ImapIdentifier;
 use DirectoryTree\ImapEngine\Exceptions\ImapCommandException;
 use DirectoryTree\ImapEngine\Exceptions\ImapConnectionFailedException;
@@ -188,10 +189,6 @@ test('connect rejects client certificates on a plaintext connection', function (
 });
 
 test('failed connection redacts TLS options in the stack trace', function (string $encryption, string $exception, array $frames) {
-    if (PHP_VERSION_ID < 80200) {
-        $this->markTestSkipped('SensitiveParameter requires PHP 8.2.');
-    }
-
     $ignoreArgs = ini_set('zend.exception_ignore_args', '0');
 
     try {
@@ -201,7 +198,7 @@ test('failed connection redacts TLS options in the stack trace', function (strin
             'tls' => ['passphrase' => 'test-passphrase'],
         ]);
 
-        $this->fail('The connection should have failed.');
+        fail('The connection should have failed.');
     } catch (Throwable $e) {
         expect($e)->toBeInstanceOf($exception);
 
@@ -273,7 +270,7 @@ test('login redacts credentials when the server rejects a literal', function () 
     $connection->connect('imap.example.com');
 
     expect(fn () => $connection->login('username', 'café-password'))
-        ->toThrow(ImapCommandException::class, "TAG1 LOGIN [redacted] [redacted]\r\n[redacted]");
+        ->toThrow(ImapCommandException::class, "TAG1 LOGIN [redacted] {14}\r\n[redacted]");
 
     $stream->assertNotWritten('café-password');
 });
@@ -303,7 +300,7 @@ test('a rejected login literal hides command arguments in the stack trace', func
     } finally {
         ini_set('zend.exception_ignore_args', $ignoreArgs);
     }
-})->skip(PHP_VERSION_ID < 80200);
+});
 
 test('logout success', function () {
     $stream = new FakeStream;
@@ -383,7 +380,7 @@ test('external authentication sends the authorization identity after the continu
     $connection = new ImapConnection($stream);
     $connection->connect('imap.example.com', options: ['encryption' => 'tls']);
 
-    expect($connection->authenticate($user, mechanism: ImapAuthMechanism::External)->successful())->toBeTrue();
+    expect((new Authentication($connection, new External($user)))->authenticate()->successful())->toBeTrue();
 
     $stream->assertWritten("TAG1 AUTHENTICATE EXTERNAL\r\n");
     $stream->assertWritten(base64_encode($user)."\r\n");
@@ -396,7 +393,7 @@ test('external authentication stops if the server rejects the mechanism', functi
     $connection = new ImapConnection($stream);
     $connection->connect('imap.example.com', options: ['encryption' => 'tls']);
 
-    expect(fn () => $connection->authenticate('foo', mechanism: ImapAuthMechanism::External))->toThrow(ImapCommandException::class);
+    expect(fn () => (new Authentication($connection, new External('foo')))->authenticate())->toThrow(ImapCommandException::class);
 
     $stream->assertNotWritten(base64_encode('foo'));
 });
@@ -408,16 +405,7 @@ test('external authentication requires a TLS connection', function () {
     $connection = new ImapConnection($stream);
     $connection->connect('imap.example.com');
 
-    expect(fn () => $connection->authenticate('foo', mechanism: ImapAuthMechanism::External))->toThrow(LogicException::class);
-
-    $stream->assertNotWritten('AUTHENTICATE');
-});
-
-test('authentication rejects a missing OAuth token', function () {
-    $stream = new FakeStream;
-    $connection = new ImapConnection($stream);
-
-    expect(fn () => $connection->authenticate('foo'))->toThrow(InvalidArgumentException::class);
+    expect(fn () => (new Authentication($connection, new External('foo')))->authenticate())->toThrow(LogicException::class);
 
     $stream->assertNotWritten('AUTHENTICATE');
 });
@@ -438,9 +426,13 @@ test('failed authentication does not expose credentials in the stack trace', fun
     $connection->connect('imap.example.com');
 
     try {
-        $connection->{$method}('foo', 'secret');
+        if ($method === 'login') {
+            $connection->login('foo', 'secret');
+        } else {
+            $connection->authenticate('XOAUTH2', 'secret')->current();
+        }
 
-        $this->fail('The authentication should have failed.');
+        fail('The authentication should have failed.');
     } catch (ImapCommandException $e) {
         $frame = array_values(array_filter($e->getTrace(), fn (array $frame) => $frame['function'] === $method))[0];
 
@@ -1048,8 +1040,8 @@ test('search sends literal arguments as supplied', function (array $params, stri
 
     $stream->assertWritten("TAG1 UID SEARCH {$expected}\r\n");
 })->with([
-    [['CHARSET', 'ISO-8859-1', 'SUBJECT', Str::literal("caf\xe9")], 'CHARSET ISO-8859-1 SUBJECT {4}'],
-    [['SUBJECT', Str::literal('café')], 'SUBJECT {5}'],
+    [['CHARSET', 'ISO-8859-1', 'SUBJECT', CommandArgument::literal("caf\xe9")], 'CHARSET ISO-8859-1 SUBJECT {4}'],
+    [['SUBJECT', CommandArgument::literal('café')], 'SUBJECT {5}'],
 ]);
 
 test('search', function () {
