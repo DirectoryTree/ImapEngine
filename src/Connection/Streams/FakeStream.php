@@ -4,6 +4,7 @@ namespace DirectoryTree\ImapEngine\Connection\Streams;
 
 use PHPUnit\Framework\Assert;
 use RuntimeException;
+use SensitiveParameter;
 
 class FakeStream implements StreamInterface
 {
@@ -97,9 +98,11 @@ class FakeStream implements StreamInterface
     /**
      * {@inheritDoc}
      */
-    public function open(?string $transport = null, ?string $host = null, ?int $port = null, ?int $timeout = null, array $options = []): bool
+    public function open(?string $transport = null, ?string $host = null, ?int $port = null, ?int $timeout = null, #[SensitiveParameter] array $options = []): bool
     {
         $this->connection = compact('transport', 'host', 'port', 'timeout', 'options');
+
+        $this->meta['crypto']['protocol'] = in_array($transport, ['ssl', 'tls']) ? 'TLS' : '';
 
         return true;
     }
@@ -207,6 +210,8 @@ class FakeStream implements StreamInterface
      */
     public function setSocketSetCrypto(bool $enabled, ?int $method): bool|int
     {
+        $this->meta['crypto']['protocol'] = $enabled ? 'TLS' : '';
+
         return true;
     }
 

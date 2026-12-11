@@ -4,6 +4,8 @@ use DirectoryTree\ImapEngine\Collections\ResponseCollection;
 use DirectoryTree\ImapEngine\Connection\ImapConnection;
 use DirectoryTree\ImapEngine\Connection\ImapQueryBuilder;
 use DirectoryTree\ImapEngine\Connection\Streams\FakeStream;
+use DirectoryTree\ImapEngine\Connection\Streams\ImapStream;
+use DirectoryTree\ImapEngine\Enums\ImapAuthMechanism;
 use DirectoryTree\ImapEngine\Enums\ImapFetchIdentifier;
 use DirectoryTree\ImapEngine\Exceptions\ImapCommandException;
 use DirectoryTree\ImapEngine\Exceptions\ImapConnectionException;
@@ -102,6 +104,49 @@ test('connect success', function () {
 
     expect($connection->connected())->toBeTrue();
 });
+
+test('connect rejects client certificates on a plaintext connection', function () {
+    $stream = new FakeStream;
+
+    $connection = new ImapConnection($stream);
+
+    expect(fn () => $connection->connect('imap.example.com', options: [
+        'tls' => ['local_cert' => '/path/to/client.pem'],
+    ]))->toThrow(InvalidArgumentException::class, 'TLS options require an encrypted connection.');
+
+    expect($stream->opened())->toBeFalse();
+});
+
+test('failed connection redacts TLS options in the stack trace', function (string $encryption, string $exception, array $frames) {
+    if (PHP_VERSION_ID < 80200) {
+        $this->markTestSkipped('SensitiveParameter requires PHP 8.2.');
+    }
+
+    $ignoreArgs = ini_set('zend.exception_ignore_args', '0');
+
+    try {
+        $connection = new ImapConnection(new ImapStream);
+        $connection->connect('127.0.0.1', 0, [
+            'encryption' => $encryption,
+            'tls' => ['passphrase' => 'test-passphrase'],
+        ]);
+
+        $this->fail('The connection should have failed.');
+    } catch (Throwable $e) {
+        expect($e)->toBeInstanceOf($exception);
+
+        foreach ($frames as $method => $argument) {
+            $frame = array_values(array_filter($e->getTrace(), fn (array $frame) => $frame['function'] === $method))[0];
+
+            expect($frame['args'][$argument])->toBeInstanceOf(SensitiveParameterValue::class);
+        }
+    } finally {
+        ini_set('zend.exception_ignore_args', $ignoreArgs);
+    }
+})->with([
+    ['tls', ImapConnectionFailedException::class, ['open' => 4, 'connect' => 2]],
+    ['tcp', InvalidArgumentException::class, ['getTlsOptions' => 1, 'getSocketOptions' => 1, 'connect' => 2]],
+]);
 
 test('connect failure', function () {
     $stream = new FakeStream;
@@ -257,6 +302,52 @@ test('authenticate failure', function () {
 
     $connection->authenticate('foo', 'bar');
 })->throws(ImapCommandException::class, 'IMAP command "TAG1 AUTHENTICATE [redacted] [redacted]" failed. Response: "TAG1 BAD Authentication failed"');
+
+test('external authentication sends the authorization identity after the continuation', function (string $user) {
+    $stream = new FakeStream;
+    $stream->feed(['* OK Welcome to IMAP', '+', 'TAG1 OK Authenticated']);
+
+    $connection = new ImapConnection($stream);
+    $connection->connect('imap.example.com', options: ['encryption' => 'tls']);
+
+    expect($connection->authenticate($user, mechanism: ImapAuthMechanism::External)->successful())->toBeTrue();
+
+    $stream->assertWritten("TAG1 AUTHENTICATE EXTERNAL\r\n");
+    $stream->assertWritten(base64_encode($user)."\r\n");
+})->with(['foo@example.com', '']);
+
+test('external authentication stops if the server rejects the mechanism', function () {
+    $stream = new FakeStream;
+    $stream->feed(['* OK Welcome to IMAP', 'TAG1 NO Unsupported mechanism']);
+
+    $connection = new ImapConnection($stream);
+    $connection->connect('imap.example.com', options: ['encryption' => 'tls']);
+
+    expect(fn () => $connection->authenticate('foo', mechanism: ImapAuthMechanism::External))->toThrow(ImapCommandException::class);
+
+    $stream->assertNotWritten(base64_encode('foo'));
+});
+
+test('external authentication requires a TLS connection', function () {
+    $stream = new FakeStream;
+    $stream->feed('* OK Welcome to IMAP');
+
+    $connection = new ImapConnection($stream);
+    $connection->connect('imap.example.com');
+
+    expect(fn () => $connection->authenticate('foo', mechanism: ImapAuthMechanism::External))->toThrow(LogicException::class);
+
+    $stream->assertNotWritten('AUTHENTICATE');
+});
+
+test('authentication rejects a missing OAuth token', function () {
+    $stream = new FakeStream;
+    $connection = new ImapConnection($stream);
+
+    expect(fn () => $connection->authenticate('foo'))->toThrow(InvalidArgumentException::class);
+
+    $stream->assertNotWritten('AUTHENTICATE');
+});
 
 test('failed authentication does not expose credentials in the stack trace', function (string $method) {
     // Arguments are left out of traces when this is enabled (as in php.ini-production), which would hide the leak.

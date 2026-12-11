@@ -3,6 +3,7 @@
 namespace DirectoryTree\ImapEngine\Connection\Streams;
 
 use DirectoryTree\ImapEngine\Exceptions\ImapConnectionFailedException;
+use SensitiveParameter;
 
 class ImapStream implements StreamInterface
 {
@@ -16,7 +17,7 @@ class ImapStream implements StreamInterface
     /**
      * {@inheritDoc}
      */
-    public function open(string $transport, string $host, int $port, int $timeout, array $options = []): bool
+    public function open(string $transport, string $host, int $port, int $timeout, #[SensitiveParameter] array $options = []): bool
     {
         $this->stream = @stream_socket_client(
             $address = "{$transport}://{$host}:{$port}",
