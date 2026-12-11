@@ -277,7 +277,7 @@ class ImapQueryBuilder
         Assert::isValidHeaderName($header);
 
         $this->wheres[] = new BasicWhere(
-            key: ImapSearchKey::Header->value,
+            key: ImapSearchKey::Header,
             value: $value,
             boolean: 'AND',
             header: $header,
@@ -430,23 +430,21 @@ class ImapQueryBuilder
     /**
      * Resolve a structured search key or an explicitly trusted extension.
      */
-    protected function normalizeWhereKey(mixed $column): string
+    protected function normalizeWhereKey(mixed $column): ImapSearchKey|RawQueryKey
     {
         if ($column instanceof RawQueryKey) {
-            return $column->value;
+            return $column;
         }
 
-        $key = ImapSearchKey::tryFrom(strtoupper(Str::enum($column)));
-
-        if (is_null($key)) {
-            throw new InvalidArgumentException('Invalid IMAP search key.');
-        }
+        $key = $column instanceof ImapSearchKey
+            ? $column
+            : ImapSearchKey::from(strtoupper(Str::enum($column)));
 
         if ($key === ImapSearchKey::Header) {
             throw new InvalidArgumentException('Use header() to search a specific header field.');
         }
 
-        return $key->value;
+        return $key;
     }
 
     /**

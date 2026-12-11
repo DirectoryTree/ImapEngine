@@ -38,14 +38,19 @@ enum ImapSearchKey: string
     case Unanswered = 'UNANSWERED';
 
     /**
-     * Determine if the search key accepts a text value.
+     * Determine if the key performs a text search.
      */
-    public function acceptsText(): bool
+    public function isTextSearch(): bool
     {
-        return match ($this) {
-            self::Bcc, self::Body, self::Cc, self::From,
-            self::Header, self::Subject, self::Text, self::To => true,
-            default => false,
-        };
+        return in_array($this, [
+            self::Cc,
+            self::To,
+            self::Bcc,
+            self::Body,
+            self::From,
+            self::Text,
+            self::Header,
+            self::Subject,
+        ], true);
     }
 }

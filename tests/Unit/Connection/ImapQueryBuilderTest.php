@@ -62,7 +62,7 @@ test('rejects raw grammar in structured search keys', function (string $method, 
     $builder = new ImapQueryBuilder;
 
     expect(fn () => $builder->{$method}($key, 'nonmatching'))
-        ->toThrow(InvalidArgumentException::class);
+        ->toThrow(ValueError::class);
 })->with([
     'where expression' => ['where', 'OR ALL TEXT'],
     'or where operator' => ['orWhere', 'OR'],
@@ -71,8 +71,27 @@ test('rejects raw grammar in structured search keys', function (string $method, 
     'unknown extension atom' => ['where', 'X-CUSTOM-SEARCH'],
     'callable string' => ['where', 'is_object'],
     'or where callable string' => ['orWhere', 'is_object'],
-    'unstructured header key' => ['where', ImapSearchKey::Header],
 ]);
+
+test('requires a field name for header searches', function () {
+    expect(fn () => (new ImapQueryBuilder)->where(ImapSearchKey::Header, 'hello'))
+        ->toThrow(InvalidArgumentException::class);
+});
+
+test('preserves typed search keys on basic clauses', function () {
+    $custom = new RawQueryKey('X-CUSTOM-SEARCH');
+
+    $query = (new ImapQueryBuilder)
+        ->where('subject', 'hello')
+        ->header('X-Test', 'hello')
+        ->where($custom, 'hello');
+
+    [$subject, $header, $extension] = $query->getWheres();
+
+    expect($subject->key)->toBe(ImapSearchKey::Subject);
+    expect($header->key)->toBe(ImapSearchKey::Header);
+    expect($extension->key)->toBe($custom);
+});
 
 test('compiles an explicitly raw custom search key', function () {
     $builder = new ImapQueryBuilder;

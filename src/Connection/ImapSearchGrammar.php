@@ -64,8 +64,8 @@ class ImapSearchGrammar
      */
     protected function compileBasic(BasicWhere $where): CompiledSearch
     {
-        $key = strtoupper($where->key);
-        $part = ($where->not ? 'NOT ' : '').$key;
+        $key = $where->key;
+        $part = ($where->not ? 'NOT ' : '').strtoupper($key->value);
         $value = $where->value;
 
         if (! is_null($where->header)) {
@@ -78,17 +78,17 @@ class ImapSearchGrammar
             return new CompiledSearch([$part.' '.$value->value]);
         }
 
-        if ($value === null) {
+        if (is_null($value)) {
             return new CompiledSearch([$part]);
         }
 
-        if ($key === 'KEYWORD' || $key === 'UNKEYWORD') {
+        if (in_array($key, [ImapSearchKey::Keyword, ImapSearchKey::Unkeyword], true)) {
             Assert::isValidKeyword($value);
 
             return new CompiledSearch([$part.' '.$value]);
         }
 
-        if (ImapSearchKey::tryFrom($key)?->acceptsText()) {
+        if ($key instanceof ImapSearchKey && $key->isTextSearch()) {
             Assert::isValidUtf8($value);
 
             return new CompiledSearch(
