@@ -43,7 +43,7 @@ class CompiledSearch
     /**
      * Get the search criteria for transmission.
      */
-    protected function criteria(): ImapCommandArgument
+    public function criteria(): ImapCommandArgument
     {
         if (! $this->parts) {
             throw new InvalidArgumentException('At least one search criterion is required.');

@@ -52,9 +52,9 @@ class ImapTokenizer
         $this->skipWhitespace();
 
         // Retry if whitespace scanning stopped after an empty read.
-        $this->ensureBuffer(1);
+        $this->fillBuffer(1);
 
-        $char = $this->currentChar();
+        $char = $this->peek();
 
         if ($char === null || $char === '') {
             return null;
@@ -63,9 +63,9 @@ class ImapTokenizer
         // Check for line feed.
         if ($char === "\n") {
             // With a valid IMAP response, we should never reach this point,
-            // but in case we receive a malformed response, we will flush
+            // but in case we receive a malformed response, we will reset
             // the buffer and return null to prevent an infinite loop.
-            $this->flushBuffer();
+            $this->resetBuffer();
 
             return null;
         }
@@ -74,9 +74,9 @@ class ImapTokenizer
         if ($char === "\r") {
             $this->advance(); // Consume CR
 
-            $this->ensureBuffer(1);
+            $this->fillBuffer(1);
 
-            if ($this->currentChar() !== "\n") {
+            if ($this->peek() !== "\n") {
                 throw new ImapParserException('Expected LF after CR');
             }
 
@@ -130,6 +130,17 @@ class ImapTokenizer
             return $this->readLiteral();
         }
 
+        // BINARY fetch responses use the same literal framing with a "~" prefix.
+        if ($char === '~') {
+            $this->fillBuffer(2);
+
+            if (substr($this->buffer, $this->position, 2) === '~{') {
+                $this->advance();
+
+                return $this->readLiteral();
+            }
+        }
+
         // Otherwise, parse a number or atom.
         return $this->readNumberOrAtom();
     }
@@ -140,7 +151,7 @@ class ImapTokenizer
     protected function skipWhitespace(): void
     {
         while (true) {
-            $this->ensureBuffer(1);
+            $this->fillBuffer(1);
 
             $length = strspn($this->buffer, " \t", $this->position);
 
@@ -165,7 +176,7 @@ class ImapTokenizer
         $value = '';
 
         while (true) {
-            $this->ensureBuffer(1);
+            $this->fillBuffer(1);
 
             // Consume ordinary characters up to the next delimiter.
             $length = strcspn($this->buffer, '"\\', $this->position);
@@ -178,7 +189,7 @@ class ImapTokenizer
                 continue;
             }
 
-            $char = $this->currentChar();
+            $char = $this->peek();
 
             if ($char === null) {
                 throw new ImapParserException(sprintf(
@@ -191,9 +202,9 @@ class ImapTokenizer
             if ($char === '\\') {
                 $this->advance(); // Skip the backslash.
 
-                $this->ensureBuffer(1);
+                $this->fillBuffer(1);
 
-                $escapedChar = $this->currentChar();
+                $escapedChar = $this->peek();
 
                 if ($escapedChar === null) {
                     throw new ImapParserException('Unterminated escape sequence in quoted string');
@@ -229,9 +240,9 @@ class ImapTokenizer
         $numStr = '';
 
         while (true) {
-            $this->ensureBuffer(1);
+            $this->fillBuffer(1);
 
-            $char = $this->currentChar();
+            $char = $this->peek();
 
             if ($char === null) {
                 throw new ImapParserException('Unterminated literal specifier');
@@ -249,7 +260,7 @@ class ImapTokenizer
         }
 
         // Expect carriage return after the literal specifier.
-        $this->ensureBuffer(2);
+        $this->fillBuffer(2);
 
         // Get the carriage return.
         $crlf = substr($this->buffer, $this->position, 2);
@@ -313,7 +324,7 @@ class ImapTokenizer
 
         // Look ahead without consuming digits until we can classify the token.
         do {
-            $this->ensureBuffer($length + 1);
+            $this->fillBuffer($length + 1);
 
             $digits = strspn($this->buffer, '0123456789', $this->position + $length);
 
@@ -343,7 +354,7 @@ class ImapTokenizer
         $value = '';
 
         while (true) {
-            $this->ensureBuffer(1);
+            $this->fillBuffer(1);
 
             // Consume ordinary characters up to the next delimiter.
             $length = strcspn($this->buffer, static::ATOM_DELIMITERS, $this->position);
@@ -356,7 +367,7 @@ class ImapTokenizer
                 continue;
             }
 
-            $char = $this->currentChar();
+            $char = $this->peek();
 
             break;
         }
@@ -394,7 +405,7 @@ class ImapTokenizer
         $value = '';
 
         while (true) {
-            $this->ensureBuffer(1);
+            $this->fillBuffer(1);
 
             // Consume ordinary characters up to the next delimiter.
             $length = strcspn($this->buffer, '>', $this->position);
@@ -407,7 +418,7 @@ class ImapTokenizer
                 continue;
             }
 
-            $char = $this->currentChar();
+            $char = $this->peek();
 
             if ($char === null) {
                 throw new ImapParserException('Unterminated email address, expected ">"');
@@ -422,9 +433,9 @@ class ImapTokenizer
     }
 
     /**
-     * Ensures that at least the given length in characters are available in the buffer.
+     * Fills the buffer with at least the given length in characters from the stream.
      */
-    protected function ensureBuffer(int $length): void
+    protected function fillBuffer(int $length): void
     {
         if (isset($this->buffer[$this->position + $length - 1])) {
             return;
@@ -445,15 +456,15 @@ class ImapTokenizer
     }
 
     /**
-     * Returns the current character in the buffer.
+     * Peeks at the current character in the buffer without advancing the position.
      */
-    protected function currentChar(): ?string
+    protected function peek(): ?string
     {
         return $this->buffer[$this->position] ?? null;
     }
 
     /**
-     * Advances the internal pointer by $n characters.
+     * Advances the internal pointer by the given number of characters.
      */
     protected function advance(int $n = 1): void
     {
@@ -461,14 +472,14 @@ class ImapTokenizer
 
         // If we have consumed the entire buffer, reset it.
         if ($this->position >= strlen($this->buffer)) {
-            $this->flushBuffer();
+            $this->resetBuffer();
         }
     }
 
     /**
-     * Flush the buffer and reset the position.
+     * Reset the buffer and its position.
      */
-    protected function flushBuffer(): void
+    protected function resetBuffer(): void
     {
         $this->buffer = '';
         $this->position = 0;
@@ -477,7 +488,7 @@ class ImapTokenizer
     /**
      * Determine if the given character is a valid atom character.
      */
-    protected function isValidAtomCharacter(string $char): bool
+    protected function isAtomCharacter(string $char): bool
     {
         $code = ord($char);
 

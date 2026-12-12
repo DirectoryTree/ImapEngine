@@ -3,24 +3,21 @@
 namespace DirectoryTree\ImapEngine;
 
 use BackedEnum;
+use DateTimeInterface;
 use DirectoryTree\ImapEngine\Collections\MessageCollection;
-use DirectoryTree\ImapEngine\Collections\ResponseCollection;
-use DirectoryTree\ImapEngine\Connection\ConnectionInterface;
 use DirectoryTree\ImapEngine\Connection\ImapQueryBuilder;
-use DirectoryTree\ImapEngine\Connection\Responses\Data\ListData;
-use DirectoryTree\ImapEngine\Connection\Responses\Data\ResponseCodeData;
-use DirectoryTree\ImapEngine\Connection\Responses\UntaggedResponse;
-use DirectoryTree\ImapEngine\Connection\Tokens\Atom;
 use DirectoryTree\ImapEngine\Connection\Tokens\Token;
-use DirectoryTree\ImapEngine\Enums\ImapFetchIdentifier;
 use DirectoryTree\ImapEngine\Enums\ImapFlag;
+use DirectoryTree\ImapEngine\Enums\ImapIdentifier;
+use DirectoryTree\ImapEngine\Enums\SortDirection;
 use DirectoryTree\ImapEngine\Exceptions\ImapCapabilityException;
 use DirectoryTree\ImapEngine\Exceptions\ImapCommandException;
-use DirectoryTree\ImapEngine\Exceptions\RuntimeException;
+use DirectoryTree\ImapEngine\Fetch\ChangedSince;
+use DirectoryTree\ImapEngine\MessageData\FetchItemInterface;
 use DirectoryTree\ImapEngine\Pagination\Cursor;
 use DirectoryTree\ImapEngine\Pagination\CursorPaginator;
 use DirectoryTree\ImapEngine\Pagination\LengthAwarePaginator;
-use DirectoryTree\ImapEngine\Support\Str;
+use DirectoryTree\ImapEngine\Support\Enum;
 use Generator;
 use Illuminate\Support\Collection;
 use Illuminate\Support\ItemNotFoundException;
@@ -40,7 +37,9 @@ class MessageQuery implements MessageQueryInterface
     public function __construct(
         protected FolderInterface $folder,
         protected ImapQueryBuilder $query,
-    ) {}
+    ) {
+        $this->ordering = new UidOrder(SortDirection::Descending);
+    }
 
     /**
      * Count all available messages matching the current search criteria.
@@ -89,18 +88,53 @@ class MessageQuery implements MessageQueryInterface
     }
 
     /**
-     * Append a new message to the folder.
+     * {@inheritDoc}
      */
-    public function append(string $message, mixed $flags = null): int
+    public function changesSince(int $modSequence, array|int $uids, bool $vanished = false): FetchResult
     {
-        $response = $this->connection()->append(
-            $this->folder->path(), $message, (array) Str::enums($flags),
+        if ($uids === []) {
+            return new FetchResult;
+        }
+
+        $capability = $vanished ? 'QRESYNC' : 'CONDSTORE';
+
+        $mailbox = $this->folder->mailbox();
+
+        $supported = $mailbox->capabilities()->supports($capability)
+            || ($capability === 'CONDSTORE' && $mailbox->capabilities()->supports('QRESYNC'));
+
+        if (! $supported) {
+            throw new ImapCapabilityException(
+                "Unable to fetch message changes. IMAP server does not support $capability capability."
+            );
+        }
+
+        if ($vanished && ! $mailbox->capabilities()->enabled('QRESYNC')) {
+            throw new ImapCapabilityException(
+                'Enable QRESYNC before selecting a folder to request vanished messages.'
+            );
+        }
+
+        $items = array_map(
+            fn (FetchItemInterface $item) => $item->toImap(),
+            $this->fetchItems,
         );
 
-        return (int) $response // TAG4 OK [APPENDUID <uidvalidity> <uid>] APPEND completed.
-            ->tokenAt(2) // [APPENDUID <uidvalidity> <uid>]
-            ->tokenAt(2) // <uid>
-            ->value;
+        if (empty($items)) {
+            $items[] = MessageData::flags()->toImap();
+        }
+
+        return $this->folder->connection()->fetch($uids, $items, modifiers: new ChangedSince($modSequence, $vanished));
+    }
+
+    /**
+     * Append a new message to the folder.
+     */
+    public function append(string $message, mixed $flags = null, ?DateTimeInterface $date = null): AppendResult
+    {
+        return $this->folder->mailbox()->connection()->append(
+            $this->folder->path(), $message, (array) Enum::values($flags), $date,
+        );
     }
 
     /**
@@ -122,7 +156,7 @@ class MessageQuery implements MessageQueryInterface
      */
     public function chunk(callable $callback, int $chunkSize = 10, int $startChunk = 1): void
     {
-        $uids = $this->order($this->search());
+        $uids = $this->order($this->matchingUids());
         $total = $uids->count();
 
         foreach ($this->chunkUids($uids, $chunkSize, $startChunk) as $page => $chunk) {
@@ -142,14 +176,9 @@ class MessageQuery implements MessageQueryInterface
     public function lazy(int $chunkSize = 10): LazyCollection
     {
         return new LazyCollection(function () use ($chunkSize) {
-            $this->folder->select();
-
-            $uids = $this->order($this->sortKey ? $this->sort() : $this->search());
+            $uids = $this->order($this->matchingUids());
 
             foreach ($this->chunkUids($uids, $chunkSize) as $chunk) {
-                // The caller may switch folders between batches.
-                $this->folder->select();
-
                 foreach ($this->load($chunk) as $message) {
                     yield $message;
                 }
@@ -180,7 +209,7 @@ class MessageQuery implements MessageQueryInterface
      */
     public function cursorPaginate(int $perPage = 15, Cursor|string|null $cursor = null): CursorPaginator
     {
-        if ($perPage < 1 || $this->sortKey !== null) {
+        if ($perPage < 1 || ! $this->ordering instanceof UidOrder) {
             throw new InvalidArgumentException('Cursor pagination requires a positive page size and UID fetch order.');
         }
 
@@ -193,11 +222,11 @@ class MessageQuery implements MessageQueryInterface
         $status = $this->folder->status();
         $uidValidity = (int) $status['UIDVALIDITY'];
 
-        $cursor?->assertMatches($mailbox, $folder, $uidValidity, $this->fetchOrder);
+        $cursor?->assertMatches($mailbox, $folder, $uidValidity, $this->ordering->direction->value);
 
         $maxUid = $cursor?->maxUid ?? (int) $status['UIDNEXT'] - 1;
-        $from = $this->fetchOrder === 'asc' ? ($cursor?->uid ?? 0) + 1 : 1;
-        $to = $this->fetchOrder === 'desc' ? ($cursor?->uid ?? $maxUid + 1) - 1 : $maxUid;
+        $from = $this->ordering->direction === SortDirection::Ascending ? ($cursor?->uid ?? 0) + 1 : 1;
+        $to = $this->ordering->direction === SortDirection::Descending ? ($cursor?->uid ?? $maxUid + 1) - 1 : $maxUid;
 
         if ($from > $to) {
             return new CursorPaginator(new MessageCollection);
@@ -218,7 +247,7 @@ class MessageQuery implements MessageQueryInterface
             uid: (int) $selected->last(),
             maxUid: $maxUid,
             uidValidity: $uidValidity,
-            direction: $this->fetchOrder,
+            direction: $this->ordering->direction->value,
         ) : null;
 
         // The cursor advances past the selected UIDs even if some disappear during FETCH.
@@ -228,34 +257,25 @@ class MessageQuery implements MessageQueryInterface
     /**
      * Find a message by the given identifier type or throw an exception.
      */
-    public function findOrFail(int $id, ImapFetchIdentifier $identifier = ImapFetchIdentifier::Uid): MessageInterface
+    public function findOrFail(int $id, ImapIdentifier $identifier = ImapIdentifier::Uid): MessageInterface
     {
-        /** @var UntaggedResponse $response */
-        $response = $this->id($id, $identifier)->firstOrFail();
+        $data = $this->id($id, $identifier) ?? throw new ItemNotFoundException;
 
-        $uid = $response->tokenAt(3) // ListData
-            ->tokenAt(1) // Atom
-            ->value; // UID
-
-        return $this->process(new MessageCollection([$uid]))->firstOrFail();
+        return $this->process(new MessageCollection([$data->uid()]))->firstOrFail();
     }
 
     /**
      * Find a message by the given identifier type.
      */
-    public function find(int $id, ImapFetchIdentifier $identifier = ImapFetchIdentifier::Uid): ?MessageInterface
+    public function find(int $id, ImapIdentifier $identifier = ImapIdentifier::Uid): ?MessageInterface
     {
-        $response = $this->id($id, $identifier)->first();
+        $data = $this->id($id, $identifier);
 
-        if (! $response instanceof UntaggedResponse) {
+        if (! $data) {
             return null;
         }
 
-        $uid = $response->tokenAt(3) // ListData
-            ->tokenAt(1) // Atom
-            ->value; // UID
-
-        return $this->process(new MessageCollection([$uid]))->first();
+        return $this->process(new MessageCollection([$data->uid()]))->first();
     }
 
     /**
@@ -265,12 +285,10 @@ class MessageQuery implements MessageQueryInterface
     {
         $uids = (array) $uids;
 
-        $this->folder->mailbox()
-            ->connection()
-            ->store([ImapFlag::Deleted->value], $uids, mode: '+');
+        $this->folder->connection()->store($uids, [ImapFlag::Deleted->value], mode: '+');
 
         if ($expunge) {
-            $this->folder->expunge();
+            $this->folder->expunge($uids);
         }
     }
 
@@ -285,14 +303,10 @@ class MessageQuery implements MessageQueryInterface
             return 0;
         }
 
-        $this->connection()->store(
-            (array) Str::enums($flag),
-            $uids,
-            mode: $operation
-        );
+        $this->folder->connection()->store($uids, (array) Enum::values($flag), mode: $operation);
 
         if ($expunge) {
-            $this->folder->expunge();
+            $this->folder->expunge($uids);
         }
 
         return count($uids);
@@ -349,11 +363,7 @@ class MessageQuery implements MessageQueryInterface
             return 0;
         }
 
-        $this->connection()->move($folder, $uids);
-
-        if ($expunge) {
-            $this->folder->expunge();
-        }
+        $this->folder->connection()->move($uids, $folder);
 
         return count($uids);
     }
@@ -369,7 +379,7 @@ class MessageQuery implements MessageQueryInterface
             return 0;
         }
 
-        $this->connection()->copy($folder, $uids);
+        $this->folder->connection()->copy($uids, $folder);
 
         return count($uids);
     }
@@ -428,18 +438,7 @@ class MessageQuery implements MessageQueryInterface
                 continue;
             }
 
-            $response = $responses[$uid];
-
-            $messages->push(
-                $this->newMessage(
-                    $uid,
-                    $response['flags'] ?? [],
-                    $response['head'] ?? '',
-                    $response['body'] ?? '',
-                    $response['size'] ?? null,
-                    $response['bodystructure'] ?? null,
-                )
-            );
+            $messages->push($responses[$uid]->toMessage($this->folder));
         }
 
         return $messages;
@@ -450,96 +449,36 @@ class MessageQuery implements MessageQueryInterface
      */
     protected function order(Collection $uids): Collection
     {
-        // Only apply client-side sorting when not using server-side sorting.
-        // When sortKey is set, the IMAP SORT command already returns UIDs
-        // in the correct order, so we should preserve that order.
-        if ($this->sortKey) {
+        if ($this->ordering instanceof ImapSort) {
             return $uids;
         }
 
-        return match ($this->fetchOrder) {
-            'asc' => $uids->sort(SORT_NUMERIC),
-            'desc' => $uids->sortDesc(SORT_NUMERIC),
+        return match ($this->ordering->direction) {
+            SortDirection::Ascending => $uids->sort(SORT_NUMERIC),
+            SortDirection::Descending => $uids->sortDesc(SORT_NUMERIC),
         };
     }
 
     /**
-     * Fetch a given id collection.
+     * Fetch message data keyed by UID.
+     *
+     * @return Collection<int, FetchedMessageData>
      */
-    protected function fetch(Collection $uids): array
+    protected function fetch(Collection $uids): Collection
     {
-        $fetch = [];
-
-        if ($this->fetchFlags) {
-            $fetch[] = 'FLAGS';
-        }
-
-        if ($this->fetchSize) {
-            $fetch[] = 'RFC822.SIZE';
-        }
-
-        if ($this->fetchHeaders) {
-            $fetch[] = $this->fetchAsUnread
-                ? 'BODY.PEEK[HEADER]'
-                : 'BODY[HEADER]';
-        }
-
-        if ($this->fetchBody) {
-            $fetch[] = $this->fetchAsUnread
-                ? 'BODY.PEEK[TEXT]'
-                : 'BODY[TEXT]';
-        }
-
-        if ($this->fetchBodyStructure) {
-            $fetch[] = 'BODYSTRUCTURE';
-        }
+        $fetch = array_map(
+            fn (FetchItemInterface $item) => $item->toImap(),
+            $this->fetchItems,
+        );
 
         if (empty($fetch)) {
             return $uids->mapWithKeys(fn (string|int $uid) => [
-                $uid => [
-                    'size' => null,
-                    'flags' => [],
-                    'head' => '',
-                    'body' => '',
-                    'bodystructure' => null,
-                ],
-            ])->all();
+                $uid => new FetchedMessageData(['UID' => (int) $uid]),
+            ]);
         }
 
-        return $this->connection()->fetch($fetch, $uids->all())->mapWithKeys(function (UntaggedResponse $response) {
-            $data = $response->tokenAt(3);
-
-            if (! $data instanceof ListData) {
-                throw new RuntimeException(sprintf(
-                    'Expected instance of %s at index 3 in FETCH response, got %s',
-                    ListData::class,
-                    get_debug_type($data)
-                ));
-            }
-
-            // Index field names and BODY sections without stringifying message contents.
-            $fields = [];
-
-            foreach ($data->tokens() as $index => $token) {
-                if ($token instanceof Atom || $token instanceof ResponseCodeData) {
-                    $fields[(string) $token] ??= $data->tokenAt($index + 1);
-                }
-            }
-
-            $uid = $fields['UID']->value;
-
-            $size = $fields['RFC822.SIZE']->value ?? null;
-
-            return [
-                $uid => [
-                    'size' => $size ? (int) $size : null,
-                    'flags' => ($fields['FLAGS'] ?? null)?->values() ?? [],
-                    'head' => $fields['[HEADER]']->value ?? '',
-                    'body' => $fields['[TEXT]']->value ?? '',
-                    'bodystructure' => $fields['BODYSTRUCTURE'] ?? null,
-                ],
-            ];
-        })->all();
+        return $this->folder->connection()->fetch($uids->all(), $fetch)->messages()
+            ->keyBy(fn (FetchedMessageData $data) => $data->uid());
     }
 
     /**
@@ -547,7 +486,10 @@ class MessageQuery implements MessageQueryInterface
      */
     protected function matchingUids(): Collection
     {
-        return $this->sortKey ? $this->sort() : $this->search();
+        return match (true) {
+            $this->ordering instanceof UidOrder => $this->search(),
+            $this->ordering instanceof ImapSort => $this->sort($this->ordering),
+        };
     }
 
     /**
@@ -560,9 +502,25 @@ class MessageQuery implements MessageQueryInterface
             $this->query->all();
         }
 
-        $response = $this->connection()->search(
-            $this->query->compile()->toSearchTokens()
-        );
+        $compiled = $this->query->compile();
+        $charset = $compiled->charset;
+
+        if ($charset !== null) {
+            $capabilities = $this->folder->mailbox()->capabilities();
+
+            // Dual-version servers remain in rev1 mode until rev2 is enabled.
+            // https://www.rfc-editor.org/rfc/rfc9051#appendix-A
+            $rev2 = $capabilities->enabled('IMAP4REV2')
+                || ($capabilities->has('IMAP4REV2') && ! $capabilities->has('IMAP4REV1'));
+
+            // UTF-8 sessions prohibit an explicit SEARCH charset.
+            // https://www.rfc-editor.org/rfc/rfc6855#section-3
+            if ($capabilities->enabled('UTF8=ACCEPT') || $rev2) {
+                $charset = null;
+            }
+        }
+
+        $response = $this->folder->connection()->search([$compiled->criteria()], charset: $charset);
 
         return new Collection(array_map(
             fn (Token $token) => $token->value,
@@ -573,9 +531,9 @@ class MessageQuery implements MessageQueryInterface
     /**
      * Execute an IMAP UID SORT request using RFC 5256.
      */
-    protected function sort(): Collection
+    protected function sort(ImapSort $sort): Collection
     {
-        if (! in_array('SORT', $this->folder->mailbox()->capabilities())) {
+        if (! $this->folder->mailbox()->capabilities()->supports('SORT')) {
             throw new ImapCapabilityException(
                 'Unable to sort messages. IMAP server does not support SORT capability.'
             );
@@ -585,11 +543,7 @@ class MessageQuery implements MessageQueryInterface
             $this->query->all();
         }
 
-        $response = $this->connection()->sort(
-            $this->sortKey,
-            $this->sortDirection,
-            $this->query->compile()->toSortTokens()
-        );
+        $response = $this->folder->connection()->sort($sort, $this->query->toTokens());
 
         return new Collection(array_map(
             fn (Token $token) => $token->value,
@@ -600,40 +554,24 @@ class MessageQuery implements MessageQueryInterface
     /**
      * Get the UID for the given identifier.
      */
-    protected function id(int $id, ImapFetchIdentifier $identifier = ImapFetchIdentifier::Uid): ResponseCollection
+    protected function id(int $id, ImapIdentifier $identifier = ImapIdentifier::Uid): ?FetchedMessageData
     {
         try {
-            return $this->connection()->uid([$id], $identifier);
+            return $this->folder->connection()->fetch($id, 'UID', identifier: $identifier)->messages()->first();
         } catch (ImapCommandException $e) {
             // IMAP servers may return an error if the message number is not found.
             // If the identifier being used is a message number, and the message
             // number is in the command tokens, we can assume this has occurred
-            // and safely ignore the error and return an empty collection.
+            // and safely ignore the error and return null.
             if (
-                $identifier === ImapFetchIdentifier::MessageNumber
+                $identifier === ImapIdentifier::MessageNumber
                 && in_array($id, $e->command()->tokens())
             ) {
-                return ResponseCollection::make();
+                return null;
             }
 
             // Otherwise, re-throw the exception.
             throw $e;
         }
-    }
-
-    /**
-     * Make a new message from given raw components.
-     */
-    protected function newMessage(int $uid, array $flags, string $head, string $body, ?int $size = null, ?ListData $bodystructure = null): Message
-    {
-        return new Message($this->folder, $uid, $flags, $head, $body, $size, $bodystructure);
-    }
-
-    /**
-     * Get the connection instance.
-     */
-    protected function connection(): ConnectionInterface
-    {
-        return $this->folder->mailbox()->connection();
     }
 }
