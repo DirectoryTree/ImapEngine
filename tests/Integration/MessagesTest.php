@@ -6,6 +6,7 @@ use DirectoryTree\ImapEngine\DraftMessage;
 use DirectoryTree\ImapEngine\Folder;
 use DirectoryTree\ImapEngine\Message;
 use DirectoryTree\ImapEngine\MessageData;
+use DirectoryTree\ImapEngine\MessageInterface;
 use DirectoryTree\ImapEngine\MessageQuery;
 use Illuminate\Support\ItemNotFoundException;
 
@@ -102,6 +103,25 @@ test('the first search after another client appends a message includes its uid',
     $added = $other->messages()->append("Subject: Added\r\n\r\nBody")->uid();
 
     expect($query->uids()->all())->toBe([$added, $original]);
+});
+
+test('each continues after the next batch is expunged', function () {
+    $folder = folder();
+    $oldest = $folder->messages()->append("Subject: Oldest\r\n\r\nBody")->uid();
+    $middle = $folder->messages()->append("Subject: Middle\r\n\r\nBody")->uid();
+    $newest = $folder->messages()->append("Subject: Newest\r\n\r\nBody")->uid();
+    $uids = [];
+
+    $query = $folder->messages()->with(MessageData::flags());
+    $query->each(function (MessageInterface $message) use ($folder, $newest, $middle, &$uids) {
+        $uids[] = $message->uid();
+
+        if ($message->uid() === $newest) {
+            $folder->messages()->destroy($middle, expunge: true);
+        }
+    }, chunkSize: 1);
+
+    expect($uids)->toBe([$newest, $oldest]);
 });
 
 test('count', function () {

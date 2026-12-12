@@ -164,9 +164,13 @@ class MessageQuery implements MessageQueryInterface
         foreach ($this->chunkUids($uids, $chunkSize, $startChunk) as $page => $chunk) {
             $messages = $this->load($chunk);
 
+            if ($messages->isEmpty()) {
+                continue;
+            }
+
             $messages->total($total);
 
-            if ($messages->isEmpty() || $callback($messages, $page) === false) {
+            if ($callback($messages, $page) === false) {
                 break;
             }
         }

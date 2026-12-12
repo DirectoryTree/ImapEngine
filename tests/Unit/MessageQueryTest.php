@@ -1650,6 +1650,35 @@ test('lazy preserves server sort order across batches when messages disappear', 
     $stream->assertWritten('TAG9 UID FETCH 100 (RFC822.SIZE)');
 });
 
+test('chunk skips an empty batch and preserves the original page numbers and total', function () {
+    $connection = ImapConnection::fake([
+        '* OK Welcome', 'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
+        '* SEARCH 1 2 3 4', 'TAG3 OK SEARCH completed',
+        '* 1 FETCH (UID 1 FLAGS ())', 'TAG4 OK FETCH completed',
+        'TAG5 OK FETCH completed',
+        '* 2 FETCH (UID 3 FLAGS ())', 'TAG6 OK FETCH completed',
+    ]);
+    $mailbox = Mailbox::make();
+    $mailbox->connect($connection);
+    $chunks = [];
+
+    $query = query($mailbox)->orderByUid()->with(MessageData::flags());
+    $query->chunk(function (MessageCollection $messages, int $page) use (&$chunks) {
+        $chunks[$page] = $messages->map->uid()->all();
+
+        expect($messages->total())->toBe(4);
+
+        if ($page === 3) {
+            return false;
+        }
+    }, chunkSize: 1);
+
+    expect($chunks)->toBe([1 => [1], 3 => [3]]);
+    $connection->stream()->assertNotWritten('UID FETCH 4 ');
+    $connection->disconnect();
+});
+
 test('chunk skips unavailable pages without changing pagination', function (string $search, int $startChunk) {
     $stream = new FakeStream;
     $stream->open();
