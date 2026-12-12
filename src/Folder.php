@@ -38,11 +38,17 @@ class Folder implements Arrayable, FolderInterface, JsonSerializable
     /**
      * {@inheritDoc}
      */
-    public function connection(): ConnectionInterface
+    public function connection(bool $refresh = false): ConnectionInterface
     {
-        $this->select();
+        $connection = $this->mailbox->connection();
 
-        return $this->mailbox->connection();
+        if ($refresh && $this->mailbox->selected($this)) {
+            $connection->noop();
+        } else {
+            $this->select();
+        }
+
+        return $connection;
     }
 
     /**
@@ -94,9 +100,6 @@ class Folder implements Arrayable, FolderInterface, JsonSerializable
      */
     public function messages(): MessageQuery
     {
-        // Ensure the folder is selected.
-        $this->select();
-
         return new MessageQuery($this, new ImapQueryBuilder);
     }
 

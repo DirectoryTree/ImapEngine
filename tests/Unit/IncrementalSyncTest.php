@@ -293,7 +293,9 @@ test('a saved query reselects its folder and fetches changes without searching f
 
     $mailbox = Mailbox::make();
     $mailbox->connect(new ImapConnection($stream));
-    $query = (new Folder($mailbox, 'INBOX'))->messages();
+    $inbox = new Folder($mailbox, 'INBOX');
+    $inbox->select();
+    $query = $inbox->messages();
     (new Folder($mailbox, 'Archive'))->select();
 
     $changes = $query->changesSince(42, [1, 2, 7]);
@@ -309,9 +311,8 @@ test('vanished synchronization requires qresync to be enabled before selection',
     $stream->feed([
         '* OK Ready',
         'TAG1 OK Logged in',
-        'TAG2 OK SELECT completed',
         '* CAPABILITY IMAP4rev1 ENABLE QRESYNC',
-        'TAG3 OK CAPABILITY completed',
+        'TAG2 OK CAPABILITY completed',
     ]);
     $mailbox = Mailbox::make();
     $mailbox->connect(new ImapConnection($stream));
@@ -337,7 +338,8 @@ test('vanished synchronization reuses qresync enabled before selection', functio
         'TAG4 OK SELECT completed',
         '* VANISHED (EARLIER) 7',
         'TAG5 OK FETCH completed',
-        'TAG6 OK FETCH completed',
+        'TAG6 OK NOOP completed',
+        'TAG7 OK FETCH completed',
     ]);
     $mailbox = Mailbox::make();
     $mailbox->connect(new ImapConnection($stream));
@@ -353,7 +355,8 @@ test('vanished synchronization reuses qresync enabled before selection', functio
     $stream->assertWritten('TAG3 ENABLE QRESYNC');
     $stream->assertWritten('TAG4 SELECT "INBOX"');
     $stream->assertWritten('TAG5 UID FETCH 7 (FLAGS) (CHANGEDSINCE 42 VANISHED)');
-    $stream->assertWritten('TAG6 UID FETCH 7 (FLAGS) (CHANGEDSINCE 42 VANISHED)');
+    $stream->assertWritten('TAG6 NOOP');
+    $stream->assertWritten('TAG7 UID FETCH 7 (FLAGS) (CHANGEDSINCE 42 VANISHED)');
 });
 
 test('advertised qresync is not treated as enabled when the server does not acknowledge it', function () {
@@ -365,7 +368,6 @@ test('advertised qresync is not treated as enabled when the server does not ackn
         'TAG2 OK CAPABILITY completed',
         '* ENABLED',
         'TAG3 OK ENABLE completed',
-        'TAG4 OK SELECT completed',
     ]);
     $mailbox = Mailbox::make();
     $mailbox->connect(new ImapConnection($stream));
@@ -410,7 +412,6 @@ test('empty synchronization sets return without capability checks or fetch comma
     $stream->feed([
         '* OK Ready',
         'TAG1 OK Logged in',
-        'TAG2 OK SELECT completed',
     ]);
 
     $mailbox = Mailbox::make();
@@ -422,6 +423,7 @@ test('empty synchronization sets return without capability checks or fetch comma
     expect($result->messages())->toBeEmpty();
     expect($result->vanishedUids()->all())->toBe([]);
     expect($result->responses())->toBeEmpty();
+    $stream->assertNotWritten('SELECT');
     $stream->assertNotWritten('CAPABILITY');
     $stream->assertNotWritten('FETCH');
 })->with([false, true]);

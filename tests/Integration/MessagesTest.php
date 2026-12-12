@@ -75,12 +75,33 @@ test('it fetches partial body sections and hydrates partial query data', functio
         ->and($message->bodyPart('TEXT', offset: 100, length: 5))->toBe('');
 });
 
-test('messages selects folder', function () {
+test('building a query and appending leave the current folder selected until the first read', function () {
     $folder = folder();
+    $mailbox = $folder->mailbox();
+    $inbox = $mailbox->inbox();
+    $inbox->select();
 
-    $folder->messages();
+    $query = $folder->messages();
+    expect($mailbox->selected($inbox))->toBeTrue();
 
-    expect($folder->mailbox()->selected($folder))->toBeTrue();
+    $uid = $query->append("Subject: Added\r\n\r\nBody")->uid();
+    expect($mailbox->selected($inbox))->toBeTrue();
+
+    expect($query->uids()->all())->toBe([$uid]);
+    expect($mailbox->selected($folder))->toBeTrue();
+});
+
+test('the first search after another client appends a message includes its uid', function () {
+    $folder = folder();
+    $original = $folder->messages()->append("Subject: Original\r\n\r\nBody")->uid();
+    $query = $folder->messages();
+
+    expect($query->uids()->all())->toBe([$original]);
+
+    $other = mailbox()->folders()->findOrFail($folder->path());
+    $added = $other->messages()->append("Subject: Added\r\n\r\nBody")->uid();
+
+    expect($query->uids()->all())->toBe([$added, $original]);
 });
 
 test('count', function () {

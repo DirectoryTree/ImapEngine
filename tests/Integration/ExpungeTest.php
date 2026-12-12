@@ -16,6 +16,8 @@ test('deleting after switching folders only affects the original folder', functi
 
         expect($otherUid)->toBe($uid);
 
+        $other->select();
+
         if ($viaQuery) {
             $query->destroy($uid, expunge: true);
         } else {

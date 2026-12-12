@@ -16,8 +16,10 @@ interface FolderInterface
 
     /**
      * Get the mailbox connection with this folder selected.
+     *
+     * Refresh an existing selection to pick up changes from other clients.
      */
-    public function connection(): ConnectionInterface;
+    public function connection(bool $refresh = false): ConnectionInterface;
 
     /**
      * Get the folder path.
@@ -47,7 +49,7 @@ interface FolderInterface
     public function is(FolderInterface $folder): bool;
 
     /**
-     * Begin querying for messages.
+     * Create a message query without selecting the folder.
      */
     public function messages(): MessageQueryInterface;
 

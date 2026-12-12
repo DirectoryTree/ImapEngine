@@ -184,7 +184,9 @@ test('reconnect preserves the mailbox and its folders while updating only the pa
         '* OK Ready',
         'TAG1 OK Logged in',
         'TAG2 OK Selected',
-        'TAG3 OK Logged out',
+        '* SEARCH',
+        'TAG3 OK SEARCH completed',
+        'TAG4 OK Logged out',
     ]);
     $subsequent = new FakeStream;
     $subsequent->feed(['* OK Ready', 'TAG1 OK Logged in']);
@@ -197,7 +199,10 @@ test('reconnect preserves the mailbox and its folders while updating only the pa
     expect($mailbox->config())->toBe([...$config, 'password' => $expectedPassword]);
     expect($mailbox->selected($folder))->toBeFalse();
     expect($folder->mailbox())->toBe($mailbox);
-    expect($folder->messages())->toBeInstanceOf(MessageQuery::class);
+    $query = $folder->messages();
+    expect($query)->toBeInstanceOf(MessageQuery::class);
+    expect($mailbox->selected($folder))->toBeFalse();
+    expect($query->count())->toBe(0);
     expect($mailbox->selected($folder))->toBeTrue();
     $stream->assertWritten("TAG3 LOGOUT\r\n");
     $reconnected->assertWritten("TAG1 LOGIN \"foo\" \"{$expectedPassword}\"\r\n");

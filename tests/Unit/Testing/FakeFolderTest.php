@@ -64,6 +64,22 @@ test('it returns message query', function () {
     expect($query->count())->toBe(1);
 });
 
+test('fake queries select their folder on the first read', function () {
+    $inbox = new FakeFolder('INBOX');
+    $archive = new FakeFolder('Archive');
+    $mailbox = FakeMailbox::make(folders: [$inbox, $archive]);
+    $inbox->select();
+
+    $query = $archive->messages();
+    expect($mailbox->selected($inbox))->toBeTrue();
+
+    $uid = $query->append("Subject: Added\r\n\r\nBody")->uid();
+    expect($mailbox->selected($inbox))->toBeTrue();
+
+    expect($query->uids()->all())->toBe([$uid]);
+    expect($mailbox->selected($archive))->toBeTrue();
+});
+
 test('it can set path', function () {
     $folder = new FakeFolder('INBOX');
 

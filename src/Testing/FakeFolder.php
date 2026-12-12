@@ -72,7 +72,7 @@ class FakeFolder implements FolderInterface
     /**
      * {@inheritDoc}
      */
-    public function connection(): ConnectionInterface
+    public function connection(bool $refresh = false): ConnectionInterface
     {
         $this->select();
 
@@ -126,9 +126,6 @@ class FakeFolder implements FolderInterface
      */
     public function messages(): MessageQueryInterface
     {
-        // Ensure the folder is selected.
-        $this->select();
-
         return new FakeMessageQuery($this);
     }
 

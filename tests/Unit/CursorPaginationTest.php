@@ -32,10 +32,11 @@ it('resumes from selected UIDs despite deleted messages and later arrivals', fun
         'TAG5 OK FETCH completed',
         '* STATUS "INBOX" (UIDNEXT 100 UIDVALIDITY 42)',
         'TAG6 OK STATUS completed',
+        'TAG7 OK NOOP completed',
         '* SEARCH '.implode(' ', array_reverse($remaining)),
-        'TAG7 OK SEARCH completed',
+        'TAG8 OK SEARCH completed',
         ...array_map(fn (int $uid) => "* 1 FETCH (UID {$uid} FLAGS (\\Seen))", array_reverse($remaining)),
-        'TAG8 OK FETCH completed',
+        'TAG9 OK FETCH completed',
     ]);
 
     $mailbox = Mailbox::make();
@@ -57,9 +58,9 @@ it('resumes from selected UIDs despite deleted messages and later arrivals', fun
         ->and($second->nextCursor())->toBeNull();
 
     $stream->assertWritten('TAG4 UID SEARCH UID 1:25');
-    $stream->assertWritten('TAG7 UID SEARCH UID '.($ascending ? '3:25' : '1:13'));
+    $stream->assertWritten('TAG8 UID SEARCH UID '.($ascending ? '3:25' : '1:13'));
     $stream->assertWritten('TAG5 UID FETCH '.($ascending ? '1:2' : '25,14').' (FLAGS)');
-    $stream->assertNotWritten('TAG9');
+    $stream->assertNotWritten('TAG10');
 })->with(['asc', 'desc'])->with([0, 1, 2]);
 
 it('respects filters and content options without modifying the original query', function () {
@@ -81,14 +82,15 @@ it('respects filters and content options without modifying the original query', 
         'TAG5 OK FETCH completed',
         '* STATUS "INBOX" (UIDNEXT 4 UIDVALIDITY 42)',
         'TAG6 OK STATUS completed',
+        'TAG7 OK NOOP completed',
         '* SEARCH 1 2',
-        'TAG7 OK SEARCH completed',
+        'TAG8 OK SEARCH completed',
         '* 2 FETCH (UID 2 FLAGS () BODY[HEADER] {0}',
         '',
         ' BODY[TEXT] {4}',
         'Next',
         ')',
-        'TAG8 OK FETCH completed',
+        'TAG9 OK FETCH completed',
     ]);
 
     $mailbox = Mailbox::make();
@@ -107,7 +109,7 @@ it('respects filters and content options without modifying the original query', 
         ->and($query->getPage())->toBe(3);
 
     $stream->assertWritten('TAG4 UID SEARCH SINCE 01-Nov-2026 UID 1:3');
-    $stream->assertWritten('TAG7 UID SEARCH SINCE 01-Nov-2026 UID 1:2');
+    $stream->assertWritten('TAG8 UID SEARCH SINCE 01-Nov-2026 UID 1:2');
     $stream->assertWritten('TAG5 UID FETCH 3 (FLAGS BODY.PEEK[HEADER] BODY.PEEK[TEXT])');
 });
 

@@ -1,6 +1,5 @@
 <?php
 
-use DirectoryTree\ImapEngine\Fetch\ChangedSince;
 use DirectoryTree\ImapEngine\Selection\CondStore;
 use DirectoryTree\ImapEngine\Selection\QuickResync;
 use DirectoryTree\ImapEngine\Store\UnchangedSince;
@@ -38,10 +37,7 @@ test('changed since returns updated and new messages but not unchanged messages'
 
         $added = $other->messages()->append("Subject: Added\r\n\r\nBody")->uid();
 
-        // Refresh the selected session's view before querying its saved checkpoint.
-        $reader->connection()->noop();
-
-        $changes = $reader->connection()->fetch('1:*', ['UID', 'FLAGS', 'MODSEQ'], modifiers: new ChangedSince($checkpoint->highestModSequence()));
+        $changes = $folder->messages()->changesSince($checkpoint->highestModSequence(), [$unchanged, $updated, $added]);
 
         $messages = $changes->messages()->keyBy(fn ($message) => $message->uid());
 

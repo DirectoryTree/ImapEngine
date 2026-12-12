@@ -48,7 +48,17 @@ class FakeMessageQuery implements MessageQueryInterface
      */
     public function get(): MessageCollection
     {
-        return $this->applyOrdering($this->folder->getMessages());
+        return $this->applyOrdering($this->messages());
+    }
+
+    /**
+     * Select the folder and retrieve its messages.
+     */
+    protected function messages(): MessageCollection
+    {
+        $this->folder->select();
+
+        return $this->folder->getMessages();
     }
 
     /**
@@ -96,7 +106,7 @@ class FakeMessageQuery implements MessageQueryInterface
             );
         }
 
-        $messages = $this->folder->getMessages()->toBase()
+        $messages = $this->messages()->toBase()
             ->filter(fn (FakeMessage $message) => in_array($message->uid(), $uids, true))
             ->filter(fn (FakeMessage $message) => ($message->modSequence() ?? 0) > $modSequence)
             ->map(fn (FakeMessage $message) => $this->fetchedData($message))
@@ -152,7 +162,7 @@ class FakeMessageQuery implements MessageQueryInterface
      */
     public function count(): int
     {
-        return $this->folder->getMessages()->count();
+        return $this->messages()->count();
     }
 
     /**
@@ -336,7 +346,7 @@ class FakeMessageQuery implements MessageQueryInterface
             return $this->get()->find($id);
         }
 
-        return $this->folder->getMessages()
+        return $this->messages()
             ->sortBy(fn (FakeMessage $message) => $message->uid())
             ->values()
             ->get($id - 1);
@@ -365,7 +375,7 @@ class FakeMessageQuery implements MessageQueryInterface
      */
     public function flag(BackedEnum|string $flag, string $operation, bool $expunge = false): int
     {
-        return $this->folder->getMessages()->count();
+        return $this->count();
     }
 
     /**
@@ -373,7 +383,7 @@ class FakeMessageQuery implements MessageQueryInterface
      */
     public function markRead(): int
     {
-        return $this->folder->getMessages()->count();
+        return $this->count();
     }
 
     /**
@@ -381,7 +391,7 @@ class FakeMessageQuery implements MessageQueryInterface
      */
     public function markUnread(): int
     {
-        return $this->folder->getMessages()->count();
+        return $this->count();
     }
 
     /**
@@ -389,7 +399,7 @@ class FakeMessageQuery implements MessageQueryInterface
      */
     public function markFlagged(): int
     {
-        return $this->folder->getMessages()->count();
+        return $this->count();
     }
 
     /**
@@ -397,7 +407,7 @@ class FakeMessageQuery implements MessageQueryInterface
      */
     public function unmarkFlagged(): int
     {
-        return $this->folder->getMessages()->count();
+        return $this->count();
     }
 
     /**
@@ -405,7 +415,7 @@ class FakeMessageQuery implements MessageQueryInterface
      */
     public function delete(bool $expunge = false): int
     {
-        $count = $this->folder->getMessages()->count();
+        $count = $this->count();
 
         $this->folder->setMessages(new MessageCollection);
 
@@ -417,7 +427,7 @@ class FakeMessageQuery implements MessageQueryInterface
      */
     public function move(string $folder, bool $expunge = false): int
     {
-        return $this->folder->getMessages()->count();
+        return $this->count();
     }
 
     /**
@@ -425,6 +435,6 @@ class FakeMessageQuery implements MessageQueryInterface
      */
     public function copy(string $folder): int
     {
-        return $this->folder->getMessages()->count();
+        return $this->count();
     }
 }

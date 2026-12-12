@@ -35,15 +35,18 @@ test('idle tracks arrivals across count notifications', function (?int $uidNext,
 })->with([
     'multiple arrivals and duplicate count notification' => [7, 2, [
         '* OK [UIDVALIDITY 1]', 'TAG2 OK SELECT completed',
-        '* SEARCH 7 9', 'TAG3 OK SEARCH completed',
-        '* 3 FETCH (UID 9 FLAGS ())', '* 2 FETCH (UID 7 FLAGS ())', 'TAG4 OK FETCH completed',
-        '* OK [UIDVALIDITY 1]', 'TAG5 OK SELECT completed',
-        '* SEARCH 9', 'TAG6 OK SEARCH completed',
-        '* 3 FETCH (UID 9 FLAGS ())', 'TAG7 OK FETCH completed',
+        'TAG3 OK NOOP completed',
+        '* SEARCH 7 9', 'TAG4 OK SEARCH completed',
+        '* 3 FETCH (UID 9 FLAGS ())', '* 2 FETCH (UID 7 FLAGS ())', 'TAG5 OK FETCH completed',
+        '* OK [UIDVALIDITY 1]', 'TAG6 OK SELECT completed',
+        'TAG7 OK NOOP completed',
+        '* SEARCH 9', 'TAG8 OK SEARCH completed',
+        '* 3 FETCH (UID 9 FLAGS ())', 'TAG9 OK FETCH completed',
     ], [7, 9]],
     'message removed before fetch' => [7, 1, [
         '* OK [UIDVALIDITY 1]', 'TAG2 OK SELECT completed',
-        '* SEARCH 7', 'TAG3 OK SEARCH completed', 'TAG4 OK FETCH completed',
+        'TAG3 OK NOOP completed',
+        '* SEARCH 7', 'TAG4 OK SEARCH completed', 'TAG5 OK FETCH completed',
     ], []],
     'application connection has different uid validity' => [7, 1, [
         '* OK [UIDVALIDITY 2]', 'TAG2 OK SELECT completed',
@@ -52,13 +55,15 @@ test('idle tracks arrivals across count notifications', function (?int $uidNext,
         '* OK [UIDVALIDITY 1]', 'TAG2 OK SELECT completed',
         '* SEARCH 2 6', 'TAG3 OK SEARCH completed',
         '* OK [UIDVALIDITY 1]', 'TAG4 OK SELECT completed',
-        '* SEARCH 7', 'TAG5 OK SEARCH completed',
-        '* 3 FETCH (UID 7 FLAGS ())', 'TAG6 OK FETCH completed',
+        'TAG5 OK NOOP completed',
+        '* SEARCH 7', 'TAG6 OK SEARCH completed',
+        '* 3 FETCH (UID 7 FLAGS ())', 'TAG7 OK FETCH completed',
     ], [7]],
     'initially empty folder delivers its first arrival' => [1, 1, [
         '* OK [UIDVALIDITY 1]', 'TAG2 OK SELECT completed',
-        '* SEARCH 1', 'TAG3 OK SEARCH completed',
-        '* 1 FETCH (UID 1 FLAGS ())', 'TAG4 OK FETCH completed',
+        'TAG3 OK NOOP completed',
+        '* SEARCH 1', 'TAG4 OK SEARCH completed',
+        '* 1 FETCH (UID 1 FLAGS ())', 'TAG5 OK FETCH completed',
     ], [1]],
 ]);
 
@@ -66,8 +71,9 @@ test('idle reconciles a reconnect selection before waiting for another notificat
     $connection = ImapConnection::fake([
         '* OK Welcome', 'TAG1 OK LOGIN completed',
         '* OK [UIDVALIDITY 1]', 'TAG2 OK SELECT completed',
-        '* SEARCH 7', 'TAG3 OK SEARCH completed',
-        '* 1 FETCH (UID 7 FLAGS ())', 'TAG4 OK FETCH completed',
+        'TAG3 OK NOOP completed',
+        '* SEARCH 7', 'TAG4 OK SEARCH completed',
+        '* 1 FETCH (UID 7 FLAGS ())', 'TAG5 OK FETCH completed',
     ]);
     $mailbox = new ScriptedMailbox;
     $mailbox->connect($connection);
@@ -100,8 +106,9 @@ test('idle retries a lost application connection and respects uid validity', fun
     $second = ImapConnection::fake([
         '* OK Welcome', 'TAG1 OK LOGIN completed',
         '* OK [UIDVALIDITY '.$validity.']', 'TAG2 OK SELECT completed',
-        '* SEARCH 7', 'TAG3 OK SEARCH completed',
-        '* 1 FETCH (UID 7 FLAGS ())', 'TAG4 OK FETCH completed',
+        'TAG3 OK NOOP completed',
+        '* SEARCH 7', 'TAG4 OK SEARCH completed',
+        '* 1 FETCH (UID 7 FLAGS ())', 'TAG5 OK FETCH completed',
     ]);
     $mailbox = new ScriptedMailbox($first, $second);
     $mailbox->connect();
@@ -122,8 +129,8 @@ test('idle retries a lost application connection and respects uid validity', fun
     $second->disconnect();
 })->with([
     'lost during select' => [[], 1, [7]],
-    'lost during search' => [['* OK [UIDVALIDITY 1]', 'TAG2 OK SELECT completed'], 1, [7]],
-    'lost during fetch' => [['* OK [UIDVALIDITY 1]', 'TAG2 OK SELECT completed', '* SEARCH 7', 'TAG3 OK SEARCH completed'], 1, [7]],
+    'lost during search' => [['* OK [UIDVALIDITY 1]', 'TAG2 OK SELECT completed', 'TAG3 OK NOOP completed'], 1, [7]],
+    'lost during fetch' => [['* OK [UIDVALIDITY 1]', 'TAG2 OK SELECT completed', 'TAG3 OK NOOP completed', '* SEARCH 7', 'TAG4 OK SEARCH completed'], 1, [7]],
     'changed uid validity' => [[], 2, []],
 ]);
 
@@ -131,8 +138,9 @@ test('idle propagates callback connection exceptions without reconnecting', func
     $connection = ImapConnection::fake([
         '* OK Welcome', 'TAG1 OK LOGIN completed',
         '* OK [UIDVALIDITY 1]', 'TAG2 OK SELECT completed',
-        '* SEARCH 7', 'TAG3 OK SEARCH completed',
-        '* 1 FETCH (UID 7 FLAGS ())', 'TAG4 OK FETCH completed',
+        'TAG3 OK NOOP completed',
+        '* SEARCH 7', 'TAG4 OK SEARCH completed',
+        '* 1 FETCH (UID 7 FLAGS ())', 'TAG5 OK FETCH completed',
     ]);
     $mailbox = new ScriptedMailbox;
     $mailbox->connect($connection);

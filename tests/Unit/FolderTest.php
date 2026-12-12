@@ -21,8 +21,9 @@ test('folder idle retrieves arrivals while events only delivers notifications', 
         '* OK Welcome', 'TAG1 OK LOGIN completed',
         '* CAPABILITY IMAP4rev1 IDLE', 'TAG2 OK CAPABILITY completed',
         '* OK [UIDVALIDITY 1]', '* OK [UIDNEXT 10]', 'TAG3 OK SELECT completed',
-        '* SEARCH 7 9', 'TAG4 OK SEARCH completed',
-        '* 2 FETCH (UID 7 FLAGS (\\Seen))', '* 3 FETCH (UID 9 FLAGS ())', 'TAG5 OK FETCH completed',
+        'TAG4 OK NOOP completed',
+        '* SEARCH 7 9', 'TAG5 OK SEARCH completed',
+        '* 2 FETCH (UID 7 FLAGS (\\Seen))', '* 3 FETCH (UID 9 FLAGS ())', 'TAG6 OK FETCH completed',
     ]);
     $watching = new FakeStream;
     $watching->feed([
@@ -80,8 +81,9 @@ test('folder idle preserves or replaces the arrival cursor after reconnecting', 
         '* OK Welcome', 'TAG1 OK LOGIN completed',
         '* CAPABILITY IMAP4rev1 IDLE', 'TAG2 OK CAPABILITY completed',
         "* OK [UIDVALIDITY {$validity}]", 'TAG3 OK SELECT completed',
-        "* SEARCH {$expectedUid}", 'TAG4 OK SEARCH completed',
-        "* 2 FETCH (UID {$expectedUid} FLAGS ())", 'TAG5 OK FETCH completed',
+        'TAG4 OK NOOP completed',
+        "* SEARCH {$expectedUid}", 'TAG5 OK SEARCH completed',
+        "* 2 FETCH (UID {$expectedUid} FLAGS ())", 'TAG6 OK FETCH completed',
     ]);
     $watching = new FakeStream;
     $watching->feed([
@@ -134,8 +136,9 @@ test('folder polling propagates callback exceptions', function (string $exceptio
         '* OK [UIDNEXT 2]', 'TAG3 OK SELECT completed',
         '* LIST () "/" "INBOX"', 'TAG4 OK LIST completed',
         '* OK [UIDNEXT 3]', 'TAG5 OK SELECT completed',
-        '* SEARCH 2', 'TAG6 OK SEARCH completed',
-        '* 2 FETCH (UID 2 FLAGS ())', 'TAG7 OK FETCH completed',
+        'TAG6 OK NOOP completed',
+        '* SEARCH 2', 'TAG7 OK SEARCH completed',
+        '* 2 FETCH (UID 2 FLAGS ())', 'TAG8 OK FETCH completed',
     ]);
     $mailbox = new ScriptedMailbox(new ImapConnection($application), new ImapConnection($polling));
     $mailbox->connect();
