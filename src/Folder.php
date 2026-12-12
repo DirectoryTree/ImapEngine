@@ -5,7 +5,6 @@ namespace DirectoryTree\ImapEngine;
 use Closure;
 use DirectoryTree\ImapEngine\Connection\ConnectionInterface;
 use DirectoryTree\ImapEngine\Connection\ImapQueryBuilder;
-use DirectoryTree\ImapEngine\Connection\Responses\UntaggedResponse;
 use DirectoryTree\ImapEngine\Exceptions\ImapCapabilityException;
 use DirectoryTree\ImapEngine\Selection\OptionInterface;
 use DirectoryTree\ImapEngine\Selection\Result;
@@ -178,13 +177,11 @@ class Folder implements Arrayable, FolderInterface, JsonSerializable
             );
         }
 
-        $responses = $this->mailbox->connection()->getQuotaRoot($this->path)->filter(
-            fn (UntaggedResponse $response) => $response->type()->is('QUOTA')
-        );
+        $responses = $this->mailbox->connection()->getQuotaRoot($this->path);
 
         $values = [];
 
-        foreach ($responses as $response) {
+        foreach ($responses->untagged('QUOTA') as $response) {
             $resource = $response->tokenAt(2);
 
             $tokens = $response->tokenAt(3)->tokens();
@@ -224,9 +221,11 @@ class Folder implements Arrayable, FolderInterface, JsonSerializable
      */
     public function examine(OptionInterface ...$options): array
     {
-        return $this->mailbox->examine($this, ...$options)->responses()->untagged()->map(
-            fn (UntaggedResponse $response) => $response->toArray()
-        )->all();
+        return $this->mailbox->examine($this, ...$options)
+            ->changes()
+            ->responses()
+            ->untagged()
+            ->toArray();
     }
 
     /**

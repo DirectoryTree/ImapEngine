@@ -26,6 +26,36 @@ test('parses an untagged response including the asterisk token', function () {
     expect((string) $response)->toEqual('* OK Dovecot ready.');
 });
 
+test('reading a response code preserves the original tokens', function () {
+    $stream = new FakeStream;
+    $stream->open();
+    $stream->feed('* Ok [PermanentFlags (\Seen CustomFlag)] Flags permitted');
+
+    $response = (new ImapParser(new ImapTokenizer($stream)))->next();
+
+    expect($response->isOk())->toBeTrue()
+        ->and($response->code()->name())->toBe('PERMANENTFLAGS')
+        ->and((string) $response)->toBe('* Ok [PermanentFlags (\Seen CustomFlag)] Flags permitted');
+});
+
+test('only a leading bracket group in the response data is a code', function () {
+    $stream = new FakeStream;
+    $stream->open();
+    $stream->feed([
+        '+ [ALERT] Continue',
+        '* NO Failed [ALERT]',
+    ]);
+
+    $parser = new ImapParser(new ImapTokenizer($stream));
+
+    expect($parser->next()->code()->name())->toBe('ALERT');
+
+    $response = $parser->next();
+
+    expect($response->isOk())->toBeFalse()
+        ->and($response->code())->toBeNull();
+});
+
 test('parses a list response', function () {
     $stream = new FakeStream;
     $stream->open();

@@ -66,7 +66,7 @@ class FetchedMessageData implements Arrayable
 
         return new static(
             $attributes,
-            sequenceNumber: (int) $response->type()->value,
+            sequenceNumber: $response->number(),
         );
     }
 

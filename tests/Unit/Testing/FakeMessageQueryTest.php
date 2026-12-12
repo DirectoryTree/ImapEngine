@@ -312,7 +312,7 @@ test('each breaks when callback returns false', function () {
     $query = new FakeMessageQuery($folder);
     $processedUids = [];
 
-    $query->each(function ($message) use (&$processedUids) {
+    $query->each(function (FakeMessage $message) use (&$processedUids) {
         $processedUids[] = $message->uid();
 
         // Break after processing the third message
@@ -337,7 +337,7 @@ test('chunk breaks when callback returns false', function () {
     $query = new FakeMessageQuery($folder);
     $processedChunks = [];
 
-    $query->chunk(function ($messages, $page) use (&$processedChunks) {
+    $query->chunk(function (MessageCollection $messages, int $page) use (&$processedChunks) {
         $processedChunks[] = $page;
 
         // Break after processing the second chunk
@@ -360,7 +360,7 @@ test('each processes all messages when callback never returns false', function (
     $query = new FakeMessageQuery($folder);
     $processedUids = [];
 
-    $query->each(function ($message) use (&$processedUids) {
+    $query->each(function (FakeMessage $message) use (&$processedUids) {
         $processedUids[] = $message->uid();
         // Never return false
     });
@@ -381,7 +381,7 @@ test('chunk processes all chunks when callback never returns false', function ()
     $query = new FakeMessageQuery($folder);
     $processedChunks = [];
 
-    $query->chunk(function ($messages, $page) use (&$processedChunks) {
+    $query->chunk(function (MessageCollection $messages, int $page) use (&$processedChunks) {
         $processedChunks[] = $page;
         // Never return false
     }, 2); // Use chunk size of 2

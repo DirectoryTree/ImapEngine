@@ -489,7 +489,7 @@ test('it can handle multiple levels of forwarded messages with attachments', fun
     expect($attachments)->toHaveCount(2);
 
     // Verify we get attachments from nested messages
-    $filenames = array_map(fn ($attachment) => $attachment->filename(), $attachments);
+    $filenames = array_map(fn (Attachment $attachment) => $attachment->filename(), $attachments);
     expect($filenames)->toContain('deep-file.txt');
     expect($filenames)->toContain('middle-image.jpg');
 });

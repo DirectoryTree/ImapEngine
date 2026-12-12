@@ -9,6 +9,6 @@ class MessagesExist extends ResponseEvent
      */
     public function count(): int
     {
-        return (int) $this->response->type()->value;
+        return $this->response->number();
     }
 }

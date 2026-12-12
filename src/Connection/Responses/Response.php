@@ -3,6 +3,7 @@
 namespace DirectoryTree\ImapEngine\Connection\Responses;
 
 use DirectoryTree\ImapEngine\Connection\Responses\Data\Data;
+use DirectoryTree\ImapEngine\Connection\Responses\Data\ResponseCodeData;
 use DirectoryTree\ImapEngine\Connection\Tokens\Token;
 use Illuminate\Contracts\Support\Arrayable;
 use Stringable;
@@ -10,6 +11,11 @@ use Stringable;
 class Response implements Arrayable, Stringable
 {
     use HasTokens;
+
+    /**
+     * The index of the first response data token.
+     */
+    protected const DATA_OFFSET = 2;
 
     /**
      * Constructor.
@@ -26,6 +32,26 @@ class Response implements Arrayable, Stringable
     public function tokens(): array
     {
         return $this->tokens;
+    }
+
+    /**
+     * Get the response data tokens.
+     *
+     * @return array<int, Token|Data>
+     */
+    public function data(): array
+    {
+        return $this->tokensAfter(static::DATA_OFFSET);
+    }
+
+    /**
+     * Get the response code, if present.
+     */
+    public function code(): ?ResponseCodeData
+    {
+        $code = $this->tokenAt(static::DATA_OFFSET);
+
+        return $code instanceof ResponseCodeData ? $code : null;
     }
 
     /**

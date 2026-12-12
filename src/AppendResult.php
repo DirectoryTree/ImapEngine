@@ -2,9 +2,7 @@
 
 namespace DirectoryTree\ImapEngine;
 
-use DirectoryTree\ImapEngine\Connection\Responses\Data\ResponseCodeData;
 use DirectoryTree\ImapEngine\Connection\Responses\TaggedResponse;
-use DirectoryTree\ImapEngine\Connection\Tokens\Token;
 
 /**
  * @see https://datatracker.ietf.org/doc/html/rfc4315#section-3
@@ -24,21 +22,15 @@ class AppendResult
      */
     public static function fromResponse(TaggedResponse $response): static
     {
-        $data = $response->tokenAt(2);
+        $code = $response->code();
 
-        if (! $data instanceof ResponseCodeData) {
-            return new static;
-        }
-
-        $code = $data->first();
-
-        if (! $code instanceof Token || ! $code->is('APPENDUID')) {
+        if ($code?->name() !== 'APPENDUID') {
             return new static;
         }
 
         return new static(
-            uidValidity: (int) $data->tokenAt(1)->value,
-            uid: (int) $data->tokenAt(2)->value,
+            uidValidity: (int) $code->tokenAt(1)->value,
+            uid: (int) $code->tokenAt(2)->value,
         );
     }
 

@@ -4,7 +4,6 @@ namespace DirectoryTree\ImapEngine;
 
 use DirectoryTree\ImapEngine\Collections\FetchedResponseCollection;
 use DirectoryTree\ImapEngine\Collections\ResponseCollection;
-use DirectoryTree\ImapEngine\Connection\Responses\Data\ResponseCodeData;
 use DirectoryTree\ImapEngine\Connection\Responses\TaggedResponse;
 use DirectoryTree\ImapEngine\Support\SequenceSet;
 use Illuminate\Support\Collection;
@@ -30,9 +29,9 @@ class StoreResult
      */
     public static function fromResponses(ResponseCollection $responses, TaggedResponse $response, FetchedResponseCollection $fetches): static
     {
-        $code = $response->tokenAt(2);
+        $code = $response->code();
 
-        $modified = $code instanceof ResponseCodeData && strtoupper($code->first()?->value ?? '') === 'MODIFIED'
+        $modified = $code?->name() === 'MODIFIED'
             ? SequenceSet::parse($code->tokenAt(1)->value)
             : new LazyCollection;
 

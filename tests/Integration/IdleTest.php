@@ -57,7 +57,7 @@ test('idle receives typed changes from another connection and stops on callback'
         expect($intervals)->toBe(1);
         expect($events[0])->toBeInstanceOf(FolderSelected::class);
 
-        $event = collect($events)->first(fn ($event) => $event instanceof $eventClass);
+        $event = collect($events)->first(fn (EventInterface $event) => $event instanceof $eventClass);
 
         expect($event)->toBeInstanceOf($eventClass);
         expect($event->folder())->toBe($folder->path());

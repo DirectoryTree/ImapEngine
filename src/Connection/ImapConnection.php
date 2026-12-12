@@ -127,7 +127,7 @@ class ImapConnection implements ConnectionInterface
 
         $this->assertNextResponse(
             fn (Response $response) => $response instanceof UntaggedResponse,
-            fn (UntaggedResponse $response) => $response->type()->is('OK'),
+            fn (UntaggedResponse $response) => $response->isOk(),
             fn () => new ImapConnectionFailedException("Connection to $host:$port failed"),
         );
 
@@ -325,9 +325,7 @@ class ImapConnection implements ConnectionInterface
 
         $this->assertTaggedResponse($tag);
 
-        return $this->result->responses()->untagged()->filter(
-            fn (UntaggedResponse $response) => $response->type()->is('ENABLED')
-        );
+        return $this->result->responses()->untagged('ENABLED');
     }
 
     /**
@@ -383,9 +381,7 @@ class ImapConnection implements ConnectionInterface
 
         $this->assertTaggedResponse($tag);
 
-        return $this->result->responses()->untagged()->first(
-            fn (UntaggedResponse $response) => $response->type()->is('STATUS')
-        );
+        return $this->result->responses()->untagged('STATUS')->first();
     }
 
     /**
@@ -397,9 +393,7 @@ class ImapConnection implements ConnectionInterface
 
         $this->assertTaggedResponse($tag);
 
-        return $this->result->responses()->untagged()->filter(
-            fn (UntaggedResponse $response) => $response->type()->is('LIST')
-        );
+        return $this->result->responses()->untagged('LIST');
     }
 
     /**
@@ -451,9 +445,7 @@ class ImapConnection implements ConnectionInterface
 
         $this->assertTaggedResponse($tag);
 
-        return $this->result->responses()->untagged()->firstOrFail(
-            fn (UntaggedResponse $response) => $response->type()->is('QUOTA')
-        );
+        return $this->result->responses()->untagged('QUOTA')->firstOrFail();
     }
 
     /**
@@ -465,9 +457,7 @@ class ImapConnection implements ConnectionInterface
 
         $this->assertTaggedResponse($tag);
 
-        return $this->result->responses()->untagged()->filter(
-            fn (UntaggedResponse $response) => $response->type()->is('QUOTAROOT') || $response->type()->is('QUOTA')
-        );
+        return $this->result->responses()->untagged('QUOTAROOT', 'QUOTA');
     }
 
     /**
@@ -600,9 +590,7 @@ class ImapConnection implements ConnectionInterface
 
         $this->assertTaggedResponse($tag);
 
-        return $this->result->responses()->untagged()->firstOrFail(
-            fn (UntaggedResponse $response) => $response->type()->is('SEARCH')
-        );
+        return $this->result->responses()->untagged('SEARCH')->firstOrFail();
     }
 
     /**
@@ -618,9 +606,7 @@ class ImapConnection implements ConnectionInterface
 
         $this->assertTaggedResponse($tag);
 
-        return $this->result->responses()->untagged()->firstOrFail(
-            fn (UntaggedResponse $response) => $response->type()->is('SORT')
-        );
+        return $this->result->responses()->untagged('SORT')->firstOrFail();
     }
 
     /**
@@ -632,9 +618,7 @@ class ImapConnection implements ConnectionInterface
 
         $this->assertTaggedResponse($tag);
 
-        return $this->result->responses()->untagged()->firstOrFail(
-            fn (UntaggedResponse $response) => $response->type()->is('CAPABILITY')
-        );
+        return $this->result->responses()->untagged('CAPABILITY')->firstOrFail();
     }
 
     /**
@@ -653,9 +637,7 @@ class ImapConnection implements ConnectionInterface
 
         $this->assertTaggedResponse($tag);
 
-        return $this->result->responses()->untagged()->firstOrFail(
-            fn (UntaggedResponse $response) => $response->type()->is('ID')
-        );
+        return $this->result->responses()->untagged('ID')->firstOrFail();
     }
 
     /**

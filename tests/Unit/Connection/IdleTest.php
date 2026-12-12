@@ -2,6 +2,7 @@
 
 use Carbon\Carbon;
 use DirectoryTree\ImapEngine\Connection\ImapConnection;
+use DirectoryTree\ImapEngine\Connection\Responses\UntaggedResponse;
 use DirectoryTree\ImapEngine\Connection\Streams\FakeStream;
 use DirectoryTree\ImapEngine\Exceptions\ImapCommandException;
 use DirectoryTree\ImapEngine\Exceptions\ImapConnectionClosedException;
@@ -70,7 +71,7 @@ test('a session can finish before its responses are consumed', function () {
     $connection->connect('localhost');
     $session = $connection->idle();
 
-    expect($session->finish()->map(fn ($response) => (string) $response)->all())->toBe([
+    expect($session->finish()->map(fn (UntaggedResponse $response) => (string) $response)->all())->toBe([
         '* 4 EXISTS', '* 3 EXPUNGE',
     ]);
     expect(iterator_to_array($session->responses()))->toBeEmpty();
@@ -110,7 +111,7 @@ test('a disconnected session cannot consume responses from a new session', funct
     expect($session->finish())->toBeEmpty();
     $responses->next();
     expect($responses->valid())->toBeFalse();
-    expect($nextSession->finish()->map(fn ($response) => (string) $response)->all())->toBe(['* 5 EXISTS']);
+    expect($nextSession->finish()->map(fn (UntaggedResponse $response) => (string) $response)->all())->toBe(['* 5 EXISTS']);
 });
 
 test('a missing done acknowledgement invalidates the session and closes the connection', function () {
@@ -154,7 +155,7 @@ test('idle preserves updates before continuation and while ending', function () 
     expect((string) $idle->current())->toBe('* 2 FETCH (FLAGS (\\Seen))');
 
     $pending = $session->finish();
-    expect($pending->map(fn ($response) => (string) $response)->all())->toBe([
+    expect($pending->map(fn (UntaggedResponse $response) => (string) $response)->all())->toBe([
         '* 3 EXPUNGE', '* VANISHED 8:9',
     ]);
     expect($connection->noop()->successful())->toBeTrue();
@@ -201,7 +202,7 @@ test('idle responses retain distinct generator keys across continuation', functi
     $session = $connection->idle();
     $responses = iterator_to_array($session->responses(30));
 
-    expect(array_map(fn ($response) => (string) $response, $responses))->toBe([
+    expect(array_map(fn (UntaggedResponse $response) => (string) $response, $responses))->toBe([
         '* 4 EXISTS', '* 3 EXPUNGE',
     ]);
 });
@@ -269,7 +270,7 @@ test('finish preserves pre-continuation updates not yet consumed by the generato
     $idle = $session->responses(30);
 
     expect((string) $idle->current())->toBe('* 4 EXISTS');
-    expect($session->finish()->map(fn ($response) => (string) $response)->all())->toBe([
+    expect($session->finish()->map(fn (UntaggedResponse $response) => (string) $response)->all())->toBe([
         '* 2 EXPUNGE', '* 3 EXISTS',
     ]);
     $idle->next();

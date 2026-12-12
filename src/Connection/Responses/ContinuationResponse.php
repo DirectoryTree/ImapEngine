@@ -2,17 +2,10 @@
 
 namespace DirectoryTree\ImapEngine\Connection\Responses;
 
-use DirectoryTree\ImapEngine\Connection\Tokens\Token;
-
 class ContinuationResponse extends Response
 {
     /**
-     * Get the data tokens.
-     *
-     * @return Token[]
+     * Continuation data begins immediately after the "+" marker.
      */
-    public function data(): array
-    {
-        return array_slice($this->tokens, 1);
-    }
+    protected const DATA_OFFSET = 1;
 }

@@ -3,7 +3,6 @@
 namespace DirectoryTree\ImapEngine\Idle\Events;
 
 use DirectoryTree\ImapEngine\Connection\Responses\UntaggedResponse;
-use DirectoryTree\ImapEngine\Connection\Tokens\Number;
 
 abstract class ResponseEvent implements EventInterface
 {
@@ -28,11 +27,7 @@ abstract class ResponseEvent implements EventInterface
      */
     public function type(): string
     {
-        return strtoupper(
-            $this->response->type() instanceof Number
-                ? $this->response->tokenAt(2)->value
-                : $this->response->type()->value
-        );
+        return $this->response->name();
     }
 
     /**

@@ -70,7 +70,7 @@ test('watcher emits a fresh selection after reconnecting', function () {
         '* OK Welcome', 'TAG1 OK LOGIN completed',
         '* LIST () "/" "INBOX"', 'TAG2 OK LIST completed',
         '* OK [UIDVALIDITY 777]', 'TAG3 OK SELECT completed',
-        '+ idling', '* BYE Restarting',
+        '+ idling', '* Bye Restarting',
     ]);
     $second = new FakeStream;
     $second->open();

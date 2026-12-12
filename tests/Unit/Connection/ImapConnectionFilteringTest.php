@@ -3,6 +3,34 @@
 use DirectoryTree\ImapEngine\Connection\ImapConnection;
 use DirectoryTree\ImapEngine\Connection\Streams\FakeStream;
 use DirectoryTree\ImapEngine\Enums\ImapIdentifier;
+use DirectoryTree\ImapEngine\FetchedMessageData;
+
+test('filtering untagged responses by name preserves keys and server order', function () {
+    $connection = ImapConnection::fake([
+        '* OK Ready',
+        '* 0 Exists',
+        '* Ok [UIDVALIDITY 42] UIDs valid',
+        '* 0 Recent',
+        'TAG1 OK SELECT completed',
+    ]);
+    $connection->connect('imap.example.com');
+
+    $result = $connection->select('INBOX');
+    $responses = $result->responses();
+
+    expect($result->exists())->toBe(0);
+    expect($result->recent())->toBe(0);
+    expect($responses->untagged()->keys()->all())->toBe([0, 1, 2]);
+    expect($responses->untagged('recent', 'EXISTS')->keys()->all())->toBe([0, 2]);
+    expect($responses->untagged('FETCH'))->toBeEmpty();
+
+    $status = $responses->untagged('ok')->sole();
+    expect($status->name())->toBe('OK');
+    expect($status->number())->toBeNull();
+    expect($status->type()->value)->toBe('Ok');
+    expect((string) $responses->first())->toBe('* 0 Exists');
+    $connection->disconnect();
+});
 
 test('fetch and store exclude updates outside the requested message set', function (array|int|string $set, string $command, ImapIdentifier $identifier) {
     $uid = $identifier === ImapIdentifier::Uid ? 7 : 70;
@@ -78,7 +106,7 @@ test('fetch and store filter large sparse message sets', function (string $comma
         ? $connection->fetch($set, 'FLAGS')
         : $connection->store($set, '\\Seen', silent: false);
 
-    expect($result->messages()->map(fn ($message) => $message->uid())->all())->toBe([1, 1001, 1999]);
+    expect($result->messages()->map(fn (FetchedMessageData $message) => $message->uid())->all())->toBe([1, 1001, 1999]);
 })->with(['fetch', 'store']);
 
 test('fetch and store filter overlapping message ranges', function (string $command, ImapIdentifier $identifier) {
@@ -100,7 +128,7 @@ test('fetch and store filter overlapping message ranges', function (string $comm
         ? $connection->fetch('10:5,1:7,20:18', 'FLAGS', identifier: $identifier)
         : $connection->store('10:5,1:7,20:18', '\\Seen', silent: false, identifier: $identifier);
 
-    expect($result->messages()->map(fn ($message) => $message->uid())->all())->toBe([4, 7, 10, 19]);
+    expect($result->messages()->map(fn (FetchedMessageData $message) => $message->uid())->all())->toBe([4, 7, 10, 19]);
 })->with(['fetch', 'store'])->with([ImapIdentifier::Uid, ImapIdentifier::MessageNumber]);
 
 test('server resolved sets do not discard potentially requested messages', function (string $set, string $command) {

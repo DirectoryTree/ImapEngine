@@ -307,11 +307,7 @@ class Mailbox implements MailboxInterface
 
         $items = $current->items();
 
-        foreach ($responses as $response) {
-            if (! $response->type()->is('ENABLED')) {
-                continue;
-            }
-
+        foreach ($responses->untagged('ENABLED') as $response) {
             foreach ($response->tokensAfter(2) as $token) {
                 $capability = Capability::make($token->value, enabled: true);
 

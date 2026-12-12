@@ -5,7 +5,6 @@ namespace DirectoryTree\ImapEngine;
 use DirectoryTree\ImapEngine\Collections\ResponseCollection;
 use DirectoryTree\ImapEngine\Collections\VanishedCollection;
 use DirectoryTree\ImapEngine\Connection\Responses\UntaggedResponse;
-use DirectoryTree\ImapEngine\Connection\Tokens\Number;
 use Illuminate\Support\Collection;
 use Illuminate\Support\LazyCollection;
 
@@ -27,10 +26,9 @@ class ExpungeResult
      */
     public static function fromResponses(ResponseCollection $responses): static
     {
-        $numbers = $responses->untagged()
-            ->filter(fn (UntaggedResponse $response) => $response->type() instanceof Number
-                && $response->tokenAt(2)?->is('EXPUNGE'))
-            ->map(fn (UntaggedResponse $response) => (int) $response->type()->value)
+        $numbers = $responses->untagged('EXPUNGE')
+            ->map(fn (UntaggedResponse $response) => $response->number())
+            ->whereNotNull()
             ->values();
 
         return new static($numbers->toBase(), Vanished::collect($responses), $responses);

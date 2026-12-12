@@ -4,6 +4,8 @@ use DirectoryTree\ImapEngine\Connection\ImapConnection;
 use DirectoryTree\ImapEngine\Connection\Streams\FakeStream;
 use DirectoryTree\ImapEngine\Exceptions\Exception;
 use DirectoryTree\ImapEngine\Exceptions\ImapConnectionClosedException;
+use DirectoryTree\ImapEngine\MessageInterface;
+use DirectoryTree\ImapEngine\MessageQueryInterface;
 use DirectoryTree\ImapEngine\Poll;
 use Tests\Support\ScriptedMailbox;
 
@@ -24,7 +26,7 @@ test('poll propagates callback exceptions without reconnecting', function (strin
 
     expect(fn () => (new Poll($mailbox, 'INBOX', 1))->start(function () use ($exception) {
         throw $exception;
-    }, fn ($query) => $query))->toThrow($exception);
+    }, fn (MessageQueryInterface $query) => $query))->toThrow($exception);
 
     expect($mailbox->connected())->toBeFalse();
     expect($connection->stream()->opened())->toBeFalse();
@@ -54,11 +56,11 @@ test('poll still reconnects when retrieving messages loses the connection', func
     $mailbox = new ScriptedMailbox(new ImapConnection($first), $second);
     $received = [];
 
-    (new Poll($mailbox, 'INBOX', 1))->start(function ($message) use (&$received) {
+    (new Poll($mailbox, 'INBOX', 1))->start(function (MessageInterface $message) use (&$received) {
         $received[] = $message->uid();
 
         return false;
-    }, fn ($query) => $query);
+    }, fn (MessageQueryInterface $query) => $query);
 
     expect($received)->toBe([1]);
     expect($mailbox->connected())->toBeFalse();
@@ -82,11 +84,11 @@ test('poll stops and disconnects immediately when the callback returns false', f
     $mailbox = new ScriptedMailbox($connection);
     $received = [];
 
-    (new Poll($mailbox, 'INBOX', 60))->start(function ($message) use (&$received) {
+    (new Poll($mailbox, 'INBOX', 60))->start(function (MessageInterface $message) use (&$received) {
         $received[] = $message->uid();
 
         return false;
-    }, fn ($query) => $query);
+    }, fn (MessageQueryInterface $query) => $query);
 
     expect($received)->toBe([1]);
     expect($mailbox->connected())->toBeFalse();
@@ -114,11 +116,11 @@ test('poll preserves or resets its uid baseline when selecting again', function 
     $mailbox = new ScriptedMailbox($connection);
     $received = [];
 
-    (new Poll($mailbox, 'INBOX', 1))->start(function ($message) use (&$received) {
+    (new Poll($mailbox, 'INBOX', 1))->start(function (MessageInterface $message) use (&$received) {
         $received[] = $message->uid();
 
         return $message->uid() !== 4;
-    }, fn ($query) => $query);
+    }, fn (MessageQueryInterface $query) => $query);
 
     expect($received)->toBe([1, 2, 3, ...$expected]);
     $start = $validity === 1 ? 4 : $uidNext;

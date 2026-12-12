@@ -9,6 +9,6 @@ class MessageExpunged extends ResponseEvent
      */
     public function sequenceNumber(): int
     {
-        return (int) $this->response->type()->value;
+        return $this->response->number();
     }
 }

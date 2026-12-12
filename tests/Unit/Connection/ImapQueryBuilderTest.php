@@ -2,6 +2,7 @@
 
 use Carbon\Carbon;
 use DirectoryTree\ImapEngine\Connection\ImapCommand;
+use DirectoryTree\ImapEngine\Connection\ImapCommandLine;
 use DirectoryTree\ImapEngine\Connection\ImapQueryBuilder;
 use DirectoryTree\ImapEngine\Connection\RawQueryKey;
 use DirectoryTree\ImapEngine\Connection\RawQueryValue;
@@ -42,7 +43,7 @@ test('subclasses inherit literal compilation', function () {
 });
 
 test('compilation records the charset from nested text criteria', function (string $subject, ?string $charset) {
-    $query = (new ImapQueryBuilder)->where(fn ($nested) => $nested->subject($subject))->seen();
+    $query = (new ImapQueryBuilder)->where(fn (ImapQueryBuilder $nested) => $nested->subject($subject))->seen();
 
     expect($query->compile()->charset)->toBe($charset);
 })->with([
@@ -223,7 +224,7 @@ test('ignores an empty nested OR group', function () {
 
 test('ignores deeply nested empty groups alongside valid criteria', function () {
     $query = (new ImapQueryBuilder)
-        ->where(fn ($nested) => $nested->where(fn () => null))
+        ->where(fn (ImapQueryBuilder $nested) => $nested->where(fn () => null))
         ->orWhere('SEEN');
 
     expect($query->toImap())->toBe('SEEN');
@@ -294,7 +295,7 @@ test('preserves literals inside nested boolean expressions', function () {
 
     $lines = (new ImapCommand('TAG1', 'UID SEARCH', $builder->toTokens()))->compile();
 
-    expect(array_map(fn ($line) => $line->value, $lines))->toBe([
+    expect(array_map(fn (ImapCommandLine $line) => $line->value, $lines))->toBe([
         'TAG1 UID SEARCH OR (SUBJECT {5}',
         'café) (BODY {9}',
         '日本語 NOT TEXT {10}',

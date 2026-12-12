@@ -202,7 +202,7 @@ class IdleSession
             if (! $response->successful()) {
                 throw ImapCommandException::make($this->command, $response);
             }
-        } elseif ($response instanceof UntaggedResponse && $response->type()->is('BYE')) {
+        } elseif ($response instanceof UntaggedResponse && $response->name() === 'BYE') {
             $this->connection->disconnect();
 
             throw new ImapConnectionClosedException((string) $response);

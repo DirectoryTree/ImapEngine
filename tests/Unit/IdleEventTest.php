@@ -30,7 +30,7 @@ test('idle events preserve counts sequence numbers and synchronization changes',
     $stream->feed([
         '* 10 EXISTS',
         '* 3 EXPUNGE',
-        '* 2 FETCH (UID 42 FLAGS (\\Seen) MODSEQ (99))',
+        '* 2 Fetch (UID 42 FLAGS (\\Seen) MODSEQ (99))',
         '* VANISHED (EARLIER) 7:9',
         '* 4 FETCH (FLAGS (\\Flagged))',
     ]);
@@ -49,6 +49,7 @@ test('idle events preserve counts sequence numbers and synchronization changes',
 
     $fetch = new MessageFetched('INBOX', $parser->next());
     expect($fetch)->toBeInstanceOf(MessageFetched::class);
+    expect($fetch->type())->toBe('FETCH');
     expect($fetch->changes()->messages()[0]->uid())->toBe(42);
     expect($fetch->sequenceNumber())->toBe(2);
 
@@ -152,7 +153,7 @@ test('fake folder event callbacks can query messages explicitly', function () {
 
     $folder->events(function (EventInterface $event) use ($folder, &$received) {
         if ($event instanceof MessagesExist) {
-            $folder->messages()->get()->each(function ($message) use (&$received) {
+            $folder->messages()->get()->each(function (MessageInterface $message) use (&$received) {
                 $received[] = $message;
             });
 

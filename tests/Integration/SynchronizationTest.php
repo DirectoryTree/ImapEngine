@@ -1,5 +1,6 @@
 <?php
 
+use DirectoryTree\ImapEngine\FetchedMessageData;
 use DirectoryTree\ImapEngine\Selection\CondStore;
 use DirectoryTree\ImapEngine\Selection\QuickResync;
 use DirectoryTree\ImapEngine\Store\UnchangedSince;
@@ -39,7 +40,7 @@ test('changed since returns updated and new messages but not unchanged messages'
 
         $changes = $folder->messages()->changesSince($checkpoint->highestModSequence(), [$unchanged, $updated, $added]);
 
-        $messages = $changes->messages()->keyBy(fn ($message) => $message->uid());
+        $messages = $changes->messages()->keyBy(fn (FetchedMessageData $message) => $message->uid());
 
         expect($messages->keys()->all())->toEqualCanonicalizing([$updated, $added]);
         expect($messages->has($unchanged))->toBeFalse();
@@ -79,7 +80,7 @@ test('quick resync reconciles changed and vanished messages after reconnecting',
         expect($selection->highestModSequence())->toBeGreaterThan($checkpoint->highestModSequence());
         expect($selection->changes()->vanishedUids()->all())->toBe([$removed]);
 
-        $messages = $selection->changes()->messages()->keyBy(fn ($message) => $message->uid());
+        $messages = $selection->changes()->messages()->keyBy(fn (FetchedMessageData $message) => $message->uid());
 
         expect($messages->has($updated))->toBeTrue();
         expect($messages[$updated]->flags())->toContain('\\Seen');

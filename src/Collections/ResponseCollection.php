@@ -3,9 +3,9 @@
 namespace DirectoryTree\ImapEngine\Collections;
 
 use DirectoryTree\ImapEngine\Connection\Responses\ContinuationResponse;
+use DirectoryTree\ImapEngine\Connection\Responses\Response;
 use DirectoryTree\ImapEngine\Connection\Responses\TaggedResponse;
 use DirectoryTree\ImapEngine\Connection\Responses\UntaggedResponse;
-use DirectoryTree\ImapEngine\Connection\Tokens\Token;
 use Illuminate\Support\Collection;
 
 /**
@@ -28,13 +28,18 @@ class ResponseCollection extends Collection
     }
 
     /**
-     * Filter the collection to only untagged responses.
+     * Get untagged responses, optionally filtered by name.
      *
      * @return self<array-key, UntaggedResponse>
      */
-    public function untagged(): self
+    public function untagged(string ...$names): self
     {
-        return $this->whereInstanceOf(UntaggedResponse::class);
+        $names = array_map('strtoupper', $names);
+
+        return $this->filter(
+            fn (Response $response) => $response instanceof UntaggedResponse
+                && (! $names || in_array($response->name(), $names, true))
+        );
     }
 
     /**
@@ -54,11 +59,7 @@ class ResponseCollection extends Collection
      */
     public function fetches(): self
     {
-        return $this->untagged()->filter(function (UntaggedResponse $response) {
-            $type = $response->tokenAt(2);
-
-            return $type instanceof Token && $type->is('FETCH');
-        });
+        return $this->untagged('FETCH');
     }
 
     /**
@@ -68,8 +69,6 @@ class ResponseCollection extends Collection
      */
     public function vanished(): self
     {
-        return $this->untagged()->filter(
-            fn (UntaggedResponse $response) => $response->type()->is('VANISHED')
-        );
+        return $this->untagged('VANISHED');
     }
 }

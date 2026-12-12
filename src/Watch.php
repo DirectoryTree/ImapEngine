@@ -4,7 +4,6 @@ namespace DirectoryTree\ImapEngine;
 
 use Closure;
 use DirectoryTree\ImapEngine\Connection\Responses\UntaggedResponse;
-use DirectoryTree\ImapEngine\Connection\Tokens\Number;
 use DirectoryTree\ImapEngine\Exceptions\ImapConnectionClosedException;
 use DirectoryTree\ImapEngine\Exceptions\ImapConnectionTimedOutException;
 use DirectoryTree\ImapEngine\Idle\Events\EventInterface;
@@ -96,14 +95,10 @@ class Watch
      */
     protected function toEvent(UntaggedResponse $response): ResponseEvent
     {
-        $event = $response->type() instanceof Number
-            ? match (strtoupper($response->tokenAt(2)->value)) {
-                'EXISTS' => MessagesExist::class,
-                'FETCH' => MessageFetched::class,
-                'EXPUNGE' => MessageExpunged::class,
-                default => UnknownEvent::class,
-            }
-        : match (strtoupper($response->type()->value)) {
+        $event = match ($response->name()) {
+            'EXISTS' => MessagesExist::class,
+            'FETCH' => MessageFetched::class,
+            'EXPUNGE' => MessageExpunged::class,
             'VANISHED' => MessagesVanished::class,
             default => UnknownEvent::class,
         };

@@ -1,5 +1,6 @@
 <?php
 
+use DirectoryTree\ImapEngine\Collections\MessageCollection;
 use DirectoryTree\ImapEngine\Connection\CompiledSearch;
 use DirectoryTree\ImapEngine\Connection\ImapConnection;
 use DirectoryTree\ImapEngine\Connection\ImapQueryBuilder;
@@ -22,6 +23,7 @@ use DirectoryTree\ImapEngine\FetchedMessageData;
 use DirectoryTree\ImapEngine\Folder;
 use DirectoryTree\ImapEngine\Mailbox;
 use DirectoryTree\ImapEngine\MessageData;
+use DirectoryTree\ImapEngine\MessageInterface;
 use DirectoryTree\ImapEngine\MessageQuery;
 use Illuminate\Support\Collection;
 use Illuminate\Support\ItemNotFoundException;
@@ -301,7 +303,7 @@ test('search and sort use custom query compilation', function () {
     };
 
     $query = new MessageQuery(new Folder($mailbox, 'test'), $builder);
-    $query->where(fn ($nested) => $nested->seen())->count();
+    $query->where(fn (ImapQueryBuilder $nested) => $nested->seen())->count();
     $query->sortBy('date')->get();
 
     $stream->assertWritten("TAG3 UID SEARCH SEEN UNSEEN UNSEEN\r\n");
@@ -534,7 +536,7 @@ test('orderByUid returns messages in ascending UID order', function () {
     $mailbox->connect(new ImapConnection($stream));
 
     $uids = query($mailbox)->orderByUid()->get()->map(
-        fn ($message) => $message->uid()
+        fn (MessageInterface $message) => $message->uid()
     )->all();
 
     expect($uids)->toBe([1, 2, 3]);
@@ -556,7 +558,7 @@ test('orderByUid returns messages in descending UID order', function () {
     $mailbox->connect(new ImapConnection($stream));
 
     $uids = query($mailbox)->orderByUid(SortDirection::Descending)->get()->map(
-        fn ($message) => $message->uid()
+        fn (MessageInterface $message) => $message->uid()
     )->all();
 
     expect($uids)->toBe([3, 2, 1]);
@@ -600,7 +602,7 @@ test('each breaks when callback returns false', function () {
 
     $processedUids = [];
 
-    query($mailbox)->each(function ($message) use (&$processedUids) {
+    query($mailbox)->each(function (MessageInterface $message) use (&$processedUids) {
         $processedUids[] = $message->uid();
 
         // Break after processing the first message (which will be UID 5 due to desc order)
@@ -652,7 +654,7 @@ test('chunk breaks when callback returns false', function () {
 
     $processedChunks = [];
 
-    query($mailbox)->chunk(function ($messages, $page) use (&$processedChunks) {
+    query($mailbox)->chunk(function (MessageCollection $messages, int $page) use (&$processedChunks) {
         $processedChunks[] = $page;
 
         // Break after processing the first chunk
@@ -862,7 +864,7 @@ test('search and sort keep quoted header names separate from literal values', fu
     $mailbox = Mailbox::make();
     $mailbox->connect(new ImapConnection($stream));
 
-    $query = query($mailbox)->seen()->orWhere(fn ($nested) => $nested->header('X-Tag(1)', 'café'));
+    $query = query($mailbox)->seen()->orWhere(fn (ImapQueryBuilder $nested) => $nested->header('X-Tag(1)', 'café'));
     $query->count();
     $query->sortBy('date')->get();
 
@@ -982,7 +984,7 @@ test('sort rejects a query containing only empty groups', function () {
     $mailbox = Mailbox::make();
     $mailbox->connect(new ImapConnection($stream));
 
-    $query = query($mailbox)->orWhere(fn ($nested) => $nested->where(fn () => null));
+    $query = query($mailbox)->orWhere(fn (ImapQueryBuilder $nested) => $nested->where(fn () => null));
 
     expect(fn () => $query->sortBy('date')->get())->toThrow(InvalidArgumentException::class);
 
@@ -1156,7 +1158,7 @@ test('sortBy sends correct sort command with ascending order', function () {
         ->sortBy('date')
         ->with(MessageData::flags())
         ->get()
-        ->map(fn ($message) => $message->uid())
+        ->map(fn (MessageInterface $message) => $message->uid())
         ->all();
 
     $stream->assertWritten('TAG4 UID SORT (DATE) UTF-8 ALL');
@@ -1275,7 +1277,7 @@ test('orderByUid replaces server sorting', function () {
         ->sortBy('date')
         ->orderByUid()
         ->get()
-        ->map(fn ($message) => $message->uid())
+        ->map(fn (MessageInterface $message) => $message->uid())
         ->all();
 
     expect($uids)->toBe([1, 2, 3]);
@@ -1360,7 +1362,7 @@ test('chunk orders all identifiers before paging and restores pagination', funct
     $query->orderByUid($order)->limit(7, 3);
     $chunks = [];
 
-    $query->chunk(function ($messages, $page) use (&$chunks) {
+    $query->chunk(function (MessageCollection $messages, int $page) use (&$chunks) {
         $chunks[$page] = $messages->map->uid()->all();
 
         expect($messages->total())->toBe(5);
@@ -1433,7 +1435,7 @@ test('chunk sorts the search results only once', function (string $order) {
     $query->orderByUid($order);
     $processed = 0;
 
-    $query->chunk(function ($messages) use (&$processed) {
+    $query->chunk(function (MessageCollection $messages) use (&$processed) {
         $processed += $messages->count();
     }, 2);
 
@@ -1559,8 +1561,8 @@ test('chunk fetches metadata for each sorted page even when the callback switche
     $archive = new Folder($mailbox, 'Archive');
     $chunks = [];
 
-    $query->orderByUid()->with(MessageData::size())->chunk(function ($messages, $page) use (&$chunks, $archive) {
-        $chunks[] = $messages->mapWithKeys(fn ($message) => [$message->uid() => $message->size()])->all();
+    $query->orderByUid()->with(MessageData::size())->chunk(function (MessageCollection $messages, int $page) use (&$chunks, $archive) {
+        $chunks[] = $messages->mapWithKeys(fn (MessageInterface $message) => [$message->uid() => $message->size()])->all();
 
         if ($page === 1) {
             $archive->select();
@@ -1633,7 +1635,7 @@ test('lazy preserves server sort order across batches when messages disappear', 
     $inbox = new Folder($mailbox, 'INBOX');
     $archive = new Folder($mailbox, 'Archive');
     $uids = $inbox->messages()->sortBy('date')->with(MessageData::size())->lazy(1)
-        ->map(function ($message) use ($archive) {
+        ->map(function (MessageInterface $message) use ($archive) {
             if ($message->uid() === 50) {
                 $archive->select();
             }
@@ -1697,7 +1699,7 @@ test('query can be reused with a different order after stopping chunking', funct
     $query->orderByUid()->limit(2, 2);
     $chunks = [];
 
-    $query->chunk(function ($messages, $page) use (&$chunks) {
+    $query->chunk(function (MessageCollection $messages, int $page) use (&$chunks) {
         $chunks[$page] = $messages->map->uid()->all();
 
         return false;
@@ -1730,7 +1732,7 @@ test('fetch reads fields in any response order', function (array $order) {
         '* SEARCH 42',
         'TAG3 OK SEARCH completed',
     ]);
-    $stream->feedRaw('* 1 FETCH ('.implode(' ', array_map(fn ($key) => $fields[$key], $order)).")\r\n");
+    $stream->feedRaw('* 1 FETCH ('.implode(' ', array_map(fn (string $key) => $fields[$key], $order)).")\r\n");
     $stream->feed('TAG4 OK FETCH completed');
 
     $mailbox = Mailbox::make();

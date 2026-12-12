@@ -4,8 +4,8 @@ namespace DirectoryTree\ImapEngine\Selection;
 
 use DirectoryTree\ImapEngine\Collections\ResponseCollection;
 use DirectoryTree\ImapEngine\Connection\Responses\Data\ListData;
-use DirectoryTree\ImapEngine\Connection\Responses\Data\ResponseCodeData;
-use DirectoryTree\ImapEngine\Connection\Tokens\Token;
+use DirectoryTree\ImapEngine\Connection\Responses\Response;
+use DirectoryTree\ImapEngine\Connection\Responses\UntaggedResponse;
 use DirectoryTree\ImapEngine\FetchResult;
 
 class Result
@@ -29,32 +29,29 @@ class Result
      */
     public static function fromResponses(ResponseCollection $responses): static
     {
+        $current = static::forSelectedFolder($responses);
+
         $exists = null;
         $recent = null;
         $uidValidity = null;
         $uidNext = null;
         $highestModSequence = null;
         $permanentFlags = [];
-        foreach ($responses->untagged() as $response) {
-            $type = $response->tokenAt(2);
 
-            if ($type instanceof Token && $type->is('EXISTS')) {
-                $exists = (int) $response->type()->value;
-            } elseif ($type instanceof Token && $type->is('RECENT')) {
-                $recent = (int) $response->type()->value;
-            }
+        foreach ($current->untagged() as $response) {
+            match ($response->name()) {
+                'EXISTS' => $exists = $response->number(),
+                'RECENT' => $recent = $response->number(),
+                default => null,
+            };
 
-            $code = $type;
-
-            if (! $code instanceof ResponseCodeData) {
+            if (! $code = $response->code()) {
                 continue;
             }
 
-            $name = strtoupper($code->first()?->value ?? '');
-
             $value = $code->tokenAt(1);
 
-            match ($name) {
+            match ($code->name()) {
                 'NOMODSEQ' => $highestModSequence = null,
                 'UIDNEXT' => $uidNext = (int) $value->value,
                 'UIDVALIDITY' => $uidValidity = (int) $value->value,
@@ -71,9 +68,25 @@ class Result
             uidNext: $uidNext,
             highestModSequence: $highestModSequence,
             permanentFlags: $permanentFlags,
-            changes: FetchResult::fromResponses($responses),
+            changes: FetchResult::fromResponses($current),
             responses: $responses,
         );
+    }
+
+    /**
+     * Exclude updates for the previous folder when switching folders.
+     *
+     * @see https://www.rfc-editor.org/rfc/rfc7162#section-3.2.11
+     */
+    protected static function forSelectedFolder(ResponseCollection $responses): ResponseCollection
+    {
+        $closed = $responses->values()->search(
+            fn (Response $response) => $response instanceof UntaggedResponse
+                && $response->isOk()
+                && $response->code()?->name() === 'CLOSED'
+        );
+
+        return $closed === false ? $responses : $responses->slice($closed + 1)->values();
     }
 
     /**
@@ -133,7 +146,7 @@ class Result
     }
 
     /**
-     * Get changes returned while selecting the folder.
+     * Get the changes and responses for the selected folder only.
      */
     public function changes(): FetchResult
     {
@@ -141,7 +154,7 @@ class Result
     }
 
     /**
-     * Get the raw IMAP responses.
+     * Get all raw IMAP responses, including updates for the previous folder.
      */
     public function responses(): ResponseCollection
     {

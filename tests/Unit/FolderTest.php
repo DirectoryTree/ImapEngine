@@ -177,6 +177,27 @@ test('it examines a folder using the typed selection result', function () {
     ]);
 });
 
+test('examining a folder excludes updates from the previous folder', function () {
+    $connection = ImapConnection::fake([
+        '* OK Welcome', 'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
+        '* 4 EXISTS',
+        '* OK [closed] Previous folder closed',
+        '* 1 EXISTS',
+        '* OK [UIDVALIDITY 222]',
+        'TAG3 OK EXAMINE completed',
+    ]);
+    $mailbox = new Mailbox;
+    $mailbox->connect($connection);
+    (new Folder($mailbox, 'INBOX'))->select();
+
+    expect((new Folder($mailbox, 'Archive'))->examine())->toBe([
+        ['*', '1', 'EXISTS'],
+        ['*', 'OK', ['UIDVALIDITY', '222']],
+    ]);
+    $connection->disconnect();
+});
+
 test('it properly decodes name from UTF-7', function () {
     $mailbox = Mailbox::make();
 
@@ -482,7 +503,7 @@ test('expunge returns only expunged sequence numbers from mixed server responses
     $connection = ImapConnection::fake([
         '* OK Welcome', 'TAG1 OK LOGIN completed', 'TAG2 OK SELECT completed',
         '* 12 EXISTS', '* 4 FETCH (UID 42 FLAGS ())', '* VANISHED 9:10',
-        '* OK Expunging messages', '* 3 EXPUNGE', '* 5 EXPUNGE',
+        '* OK EXPUNGE completed', '* 3 Expunge', '* 5 EXPUNGE',
         'TAG3 OK EXPUNGE completed',
     ]);
     $mailbox = new Mailbox;

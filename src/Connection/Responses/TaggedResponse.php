@@ -4,7 +4,6 @@ namespace DirectoryTree\ImapEngine\Connection\Responses;
 
 use DirectoryTree\ImapEngine\Connection\Tokens\Atom;
 use DirectoryTree\ImapEngine\Connection\Tokens\Number;
-use DirectoryTree\ImapEngine\Connection\Tokens\Token;
 
 class TaggedResponse extends Response
 {
@@ -22,16 +21,6 @@ class TaggedResponse extends Response
     public function status(): Atom
     {
         return $this->tokens[1];
-    }
-
-    /**
-     * Get the response data tokens.
-     *
-     * @return Token[]
-     */
-    public function data(): array
-    {
-        return array_slice($this->tokens, 2);
     }
 
     /**

@@ -97,6 +97,61 @@ test('quick resync selection includes the saved checkpoint', function () {
     expect($result->changes()->vanishedUids()->all())->toBe([2]);
 });
 
+test('selection ignores response names in status text', function () {
+    $connection = ImapConnection::fake([
+        '* OK Welcome',
+        '* 4 EXISTS',
+        '* OK EXISTS updated',
+        '* OK FETCH completed',
+        'TAG1 OK SELECT completed',
+    ]);
+    $connection->connect('imap.example.com');
+
+    $result = $connection->select('INBOX');
+
+    expect($result->exists())->toBe(4);
+    expect($result->changes()->messages())->toBeEmpty();
+    expect($result->responses()->untagged('OK'))->toHaveCount(2);
+    $connection->disconnect();
+});
+
+test('quick resync only applies changes after the previous folder closes', function () {
+    $connection = ImapConnection::fake([
+        '* OK Welcome',
+        '* ENABLED QRESYNC', 'TAG1 OK ENABLE completed',
+        '* OK [UIDVALIDITY 111]', 'TAG2 OK SELECT completed',
+        '* 6 FETCH (UID 42 FLAGS (\\Seen) MODSEQ (44))',
+        '* VANISHED 7:8',
+        '* 2 RECENT',
+        '* OK [CLOSED] Previous folder closed',
+        '* 1 EXISTS',
+        '* OK [UIDVALIDITY 222]',
+        '* OK [HIGHESTMODSEQ 10]',
+        '* Vanished (EARLIER) 3',
+        '* 1 Fetch (UID 7 FLAGS (\\Flagged) MODSEQ (10))',
+        'TAG3 OK SELECT completed',
+    ]);
+    $connection->connect('imap.example.com');
+    $connection->enable('QRESYNC');
+    $connection->select('INBOX');
+
+    $result = $connection->select('Archive', new QuickResync(222, 9, [3, 7]));
+
+    expect($result->changes()->vanishedUids()->all())->toBe([3]);
+    expect($result->changes()->messages()->sole()->uid())->toBe(7);
+    expect((string) $result->changes()->responses()->first())->toBe('* 1 EXISTS');
+    expect($result->exists())->toBe(1);
+    expect($result->recent())->toBeNull();
+    expect($result->uidValidity())->toBe(222);
+    expect($result->highestModSequence())->toBe(10);
+
+    expect($result->responses()->fetches())->toHaveCount(2);
+    expect($result->responses()->vanished())->toHaveCount(2);
+    expect((string) $result->responses()->get(3))->toBe('* OK [CLOSED] Previous folder closed');
+    expect((string) $result->responses()->last())->toBe('TAG3 OK SELECT completed');
+    $connection->disconnect();
+});
+
 test('enable sends one or more capabilities', function () {
     $stream = new FakeStream;
     $stream->open();

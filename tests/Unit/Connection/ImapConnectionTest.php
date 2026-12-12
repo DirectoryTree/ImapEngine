@@ -8,6 +8,7 @@ use DirectoryTree\ImapEngine\Connection\CommandArgument;
 use DirectoryTree\ImapEngine\Connection\ImapConnection;
 use DirectoryTree\ImapEngine\Connection\ImapQueryBuilder;
 use DirectoryTree\ImapEngine\Connection\Loggers\LoggerInterface;
+use DirectoryTree\ImapEngine\Connection\Responses\Response;
 use DirectoryTree\ImapEngine\Connection\Responses\UntaggedResponse;
 use DirectoryTree\ImapEngine\Connection\Streams\FakeStream;
 use DirectoryTree\ImapEngine\Connection\Streams\ImapStream;
@@ -165,7 +166,7 @@ test('connection exposes its underlying stream for transport settings', function
 test('connect success', function () {
     $stream = new FakeStream;
 
-    $stream->feed('* OK Welcome to IMAP');
+    $stream->feed('* Ok Welcome to IMAP');
 
     $connection = new ImapConnection($stream);
 
@@ -741,7 +742,7 @@ test('append message', function () {
     $stream->feed([
         '* OK Welcome to IMAP',
         '+ Ready',
-        'TAG1 OK [APPENDUID 1234567890 42] APPEND completed',
+        'TAG1 OK [AppendUid 1234567890 42] APPEND completed',
     ]);
 
     $connection = new ImapConnection($stream);
@@ -1317,7 +1318,7 @@ test('fetch preserves raw responses while filtering unsolicited message data', f
     expect($result->vanished()[0]->earlier())->toBeTrue();
     expect($result->vanished()[1]->earlier())->toBeFalse();
     expect($result->vanishedUids()->all())->toBe([1, 2, 4]);
-    expect($result->responses()->contains(fn ($response) => (string) $response === '* VANISHED 2,4,99'))->toBeTrue();
+    expect($result->responses()->contains(fn (Response $response) => (string) $response === '* VANISHED 2,4,99'))->toBeTrue();
     expect($result->responses())->toHaveCount(6);
     expect((string) $result->responses()->untagged()->first())->toBe('* 4 EXISTS');
 });
