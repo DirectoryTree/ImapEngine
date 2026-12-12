@@ -42,6 +42,16 @@ test('subclasses inherit literal compilation', function () {
     expect($compiled->parts)->toBe(['SUBJECT ', ['{12}', "first\nsecond"]]);
 });
 
+test('cloning a builder isolates nested search conditions', function () {
+    $base = (new ImapQueryBuilder)->seen()->orWhere(fn (ImapQueryBuilder $query) => $query->flagged());
+
+    $clone = clone $base;
+    $clone->getWheres()[1]->query->unanswered();
+
+    expect($base->toImap())->toBe('OR (SEEN) (FLAGGED)');
+    expect($clone->toImap())->toBe('OR (SEEN) (FLAGGED UNANSWERED)');
+});
+
 test('compilation records the charset from nested text criteria', function (string $subject, ?string $charset) {
     $query = (new ImapQueryBuilder)->where(fn (ImapQueryBuilder $nested) => $nested->subject($subject))->seen();
 

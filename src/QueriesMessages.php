@@ -48,6 +48,15 @@ trait QueriesMessages
     protected array $passthru = ['toimap', 'totokens', 'compile', 'getwheres', 'isempty'];
 
     /**
+     * Keep the cloned query's filters and ordering independent.
+     */
+    public function __clone(): void
+    {
+        $this->query = clone $this->query;
+        $this->ordering = clone $this->ordering;
+    }
+
+    /**
      * Handle dynamic method calls into the query builder.
      */
     public function __call(string $method, array $parameters): mixed

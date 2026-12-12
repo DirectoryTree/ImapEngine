@@ -100,6 +100,22 @@ test('it orders messages by uid', function () {
         ->and($descending)->toBe([3, 2, 1]);
 });
 
+test('cloned queries keep their own filters and sort criteria', function () {
+    $folder = new FakeFolder('INBOX', messages: new MessageCollection([
+        new FakeMessage(1, size: 100),
+        new FakeMessage(2, size: 100),
+        new FakeMessage(3, size: 50),
+    ]));
+
+    $base = $folder->messages()->sortBy('size');
+    $unseen = (clone $base)->sortBy('arrival', 'desc')->unseen();
+
+    expect($base->toImap())->toBe('');
+    expect($unseen->toImap())->toBe('UNSEEN');
+    expect($base->uids()->all())->toBe([3, 1, 2]);
+    expect($unseen->uids()->all())->toBe([3, 2, 1]);
+});
+
 test('it applies server sort criteria', function () {
     $folder = new FakeFolder('INBOX', messages: new MessageCollection([
         new FakeMessage(1, contents: "Subject: Zebra\r\n\r\n"),

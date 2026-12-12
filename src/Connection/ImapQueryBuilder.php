@@ -35,6 +35,20 @@ class ImapQueryBuilder
     protected string $dateFormat = 'd-M-Y';
 
     /**
+     * Give each nested condition its own query builder.
+     */
+    public function __clone(): void
+    {
+        foreach ($this->wheres as $index => $where) {
+            if ($where instanceof NestedWhere) {
+                $this->wheres[$index] = new NestedWhere(
+                    clone $where->query, $where->isOr() ? 'OR' : 'AND'
+                );
+            }
+        }
+    }
+
+    /**
      * Add a where "ALL" clause to the query.
      */
     public function all(): static

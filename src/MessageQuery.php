@@ -238,10 +238,7 @@ class MessageQuery implements MessageQueryInterface
             return new CursorPaginator(new MessageCollection);
         }
 
-        // Keep the original query reusable when requesting subsequent pages.
-        $query = clone $this;
-        $query->query = clone $this->query;
-        $query->uid($from, $to);
+        $query = (clone $this)->uid($from, $to);
 
         $uids = $query->order($query->search());
 

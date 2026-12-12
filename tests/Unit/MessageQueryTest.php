@@ -1187,6 +1187,29 @@ test('copy returns zero when no messages match', function () {
     expect($count)->toBe(0);
 });
 
+test('cloned queries can change filters and sorting independently on the same connection', function () {
+    $connection = ImapConnection::fake([
+        '* OK Welcome', 'TAG1 OK Logged in',
+        '* CAPABILITY IMAP4rev1 SORT', 'TAG2 OK CAPABILITY completed',
+        'TAG3 OK SELECT completed',
+        '* SORT 1 2', 'TAG4 OK SORT completed',
+        'TAG5 OK NOOP completed',
+        '* SORT 2', 'TAG6 OK SORT completed',
+    ]);
+    $mailbox = Mailbox::make();
+    $mailbox->connect($connection);
+
+    $base = query($mailbox)->sortBy('date');
+    $unseen = (clone $base)->sortBy('size')->unseen();
+
+    expect($base->uids()->all())->toBe([1, 2]);
+    expect($unseen->uids()->all())->toBe([2]);
+
+    $connection->stream()->assertWritten('TAG4 UID SORT (DATE) UTF-8 ALL');
+    $connection->stream()->assertWritten('TAG6 UID SORT (DATE SIZE) UTF-8 UNSEEN');
+    $connection->disconnect();
+});
+
 test('sortBy fails with incorrect string key', function () {
     query()->sortBy('invalid');
 })->throws(ValueError::class);
