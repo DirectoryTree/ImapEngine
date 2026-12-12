@@ -3,11 +3,13 @@
 use DirectoryTree\ImapEngine\Connection\ImapConnection;
 use DirectoryTree\ImapEngine\Connection\Streams\ImapStream;
 use DirectoryTree\ImapEngine\Exceptions\ImapConnectionTimedOutException;
+use DirectoryTree\ImapEngine\Folder;
 use DirectoryTree\ImapEngine\Idle\Events\EventInterface;
 use DirectoryTree\ImapEngine\Idle\Events\FolderSelected;
 use DirectoryTree\ImapEngine\Idle\Events\MessageExpunged;
 use DirectoryTree\ImapEngine\Idle\Events\MessageFetched;
 use DirectoryTree\ImapEngine\Idle\Events\MessagesExist;
+use DirectoryTree\ImapEngine\Message;
 use DirectoryTree\ImapEngine\Watch;
 use Tests\Support\IdleAcknowledgementLogger;
 
@@ -37,6 +39,7 @@ test('idle receives typed changes from another connection and stops on callback'
 
         $reader->connect(new ImapConnection(new ImapStream, $logger));
 
+        $watched = new Folder($reader, $folder->path());
         $intervals = 0;
 
         $timeout = function () use (&$intervals) {
@@ -45,7 +48,7 @@ test('idle receives typed changes from another connection and stops on callback'
 
         $events = [];
 
-        (new Watch($reader, $folder->path(), $timeout))->await(
+        (new Watch($watched, $timeout))->await(
             function (EventInterface $event) use (&$events, $eventClass) {
                 $events[] = $event;
 
@@ -74,7 +77,7 @@ test('idle receives typed changes from another connection and stops on callback'
 
         $reader->reconnect();
 
-        expect($reader->folders()->findOrFail($folder->path())->messages()->count())->toBe(match ($operation) {
+        expect($watched->messages()->count())->toBe(match ($operation) {
             'append' => 2,
             'flags' => 1,
             'expunge' => 0,
@@ -87,6 +90,69 @@ test('idle receives typed changes from another connection and stops on callback'
     'changed flags' => ['flags', MessageFetched::class],
     'expunged message' => ['expunge', MessageExpunged::class],
 ]);
+
+test('events select the original nested folder with an international name', function () {
+    $mailbox = mailbox(['timeout' => 5]);
+    $parent = $mailbox->folders()->create(uniqid('events-'));
+    $folder = $mailbox->folders()->create($parent->path().$parent->delimiter().'Équipe & RH');
+
+    try {
+        $selected = null;
+
+        $folder->events(function (EventInterface $event) use (&$selected) {
+            $selected = $event;
+
+            return false;
+        });
+
+        expect($selected)->toBeInstanceOf(FolderSelected::class);
+        expect($selected->folder())->toBe($folder->path());
+    } finally {
+        $folder->delete();
+        $parent->delete();
+    }
+});
+
+test('polling delivers arrivals from the original nested folder with an international name', function () {
+    $mailbox = mailbox(['timeout' => 5]);
+    $parent = $mailbox->folders()->create(uniqid('poll-'));
+    $folder = $mailbox->folders()->create($parent->path().$parent->delimiter().'Équipe & RH');
+
+    try {
+        $received = null;
+        $arrival = null;
+
+        $folder->poll(function (Message $message) use (&$received) {
+            $received = $message;
+
+            return false;
+        }, frequency: function () use ($folder, &$arrival) {
+            if ($arrival) {
+                return false;
+            }
+
+            $arrival = $folder->messages()->append("Subject: Arrival\r\n\r\nBody");
+
+            return 1;
+        });
+
+        expect($received)->toBeInstanceOf(Message::class);
+        expect($received->uid())->toBe($arrival->uid());
+
+        $polled = $received->folder();
+
+        expect($polled->path())->toBe($folder->path());
+        expect($polled->name())->toBe('Équipe & RH');
+        expect($polled->delimiter())->toBe($folder->delimiter());
+        expect($polled->attributes())->toBe($folder->attributes());
+        expect($polled->mailbox())->not->toBe($mailbox);
+        expect($polled->mailbox()->connected())->toBeFalse();
+        expect($mailbox->connected())->toBeTrue();
+    } finally {
+        $folder->delete();
+        $parent->delete();
+    }
+});
 
 test('idle can finish after a quiet timeout and reuse the same connection', function () {
     $mailbox = mailbox(['timeout' => 5]);

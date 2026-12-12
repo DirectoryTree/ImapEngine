@@ -7,6 +7,7 @@ use DirectoryTree\ImapEngine\Connection\Responses\UntaggedResponse;
 use DirectoryTree\ImapEngine\Connection\Streams\FakeStream;
 use DirectoryTree\ImapEngine\Connection\Tokens\Atom;
 use DirectoryTree\ImapEngine\Connection\Tokens\Number;
+use DirectoryTree\ImapEngine\Folder;
 use DirectoryTree\ImapEngine\Idle\Events\EventInterface;
 use DirectoryTree\ImapEngine\Idle\Events\FolderSelected;
 use DirectoryTree\ImapEngine\Idle\Events\MessageExpunged;
@@ -82,7 +83,7 @@ test('watcher converts responses into typed events preserving response identity'
     $parser = new ImapParser(new ImapTokenizer($stream));
     $response = $parser->next();
 
-    $watch = new class(new Mailbox, 'Archive', 30) extends Watch
+    $watch = new class(new Folder(new Mailbox, 'Archive'), 30) extends Watch
     {
         public function toEvent(UntaggedResponse $response): ResponseEvent
         {

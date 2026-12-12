@@ -27,6 +27,14 @@ class Folder implements Arrayable, FolderInterface, JsonSerializable
     ) {}
 
     /**
+     * Give the cloned folder its own mailbox connection.
+     */
+    public function __clone(): void
+    {
+        $this->mailbox = clone $this->mailbox;
+    }
+
+    /**
      * Get the folder's mailbox.
      */
     public function mailbox(): Mailbox
@@ -116,7 +124,7 @@ class Folder implements Arrayable, FolderInterface, JsonSerializable
             $timeout = $timeout(...);
         }
 
-        (new Watch(clone $this->mailbox, $this->path, $timeout, $options))->await($callback);
+        (new Watch(clone $this, $timeout, $options))->await($callback);
     }
 
     /**
@@ -136,7 +144,7 @@ class Folder implements Arrayable, FolderInterface, JsonSerializable
             $frequency = $frequency(...);
         }
 
-        (new Poll(clone $this->mailbox, $this->path, $frequency))->start(
+        (new Poll(clone $this, $frequency))->start(
             function (MessageInterface $message) use ($callback) {
                 if (! $this->mailbox->connected()) {
                     $this->mailbox->connect();

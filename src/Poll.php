@@ -21,11 +21,10 @@ class Poll
     protected ?Result $selection = null;
 
     /**
-     * Constructor.
+     * Create a poller for a folder on a dedicated connection.
      */
     public function __construct(
-        protected Mailbox $mailbox,
-        protected string $folder,
+        protected FolderInterface $folder,
         protected Closure|int $frequency,
     ) {}
 
@@ -52,13 +51,15 @@ class Poll
      */
     protected function messages(callable $query): Generator
     {
-        $this->connect();
+        $this->select();
 
         while ($frequency = $this->getNextFrequency()) {
             try {
                 yield from $this->check($query);
             } catch (ImapConnectionClosedException) {
-                $this->reconnect();
+                $this->folder->mailbox()->reconnect();
+
+                $this->select();
             }
 
             sleep($frequency);
@@ -72,11 +73,9 @@ class Poll
      */
     protected function check(callable $query): Generator
     {
-        $folder = $this->folder();
+        $this->select();
 
-        $this->select($folder);
-
-        $messages = $query($folder->messages()->with(MessageData::flags()))
+        $messages = $query($this->folder->messages()->with(MessageData::flags()))
             ->uid($this->nextUid.':*')
             ->orderByUid()
             ->cursor();
@@ -96,42 +95,14 @@ class Poll
     }
 
     /**
-     * Get the folder to poll.
-     */
-    protected function folder(): FolderInterface
-    {
-        return $this->mailbox->folders()->findOrFail($this->folder);
-    }
-
-    /**
-     * Reconnect the client and restart the poll session.
-     */
-    protected function reconnect(): void
-    {
-        $this->mailbox->disconnect();
-
-        $this->connect();
-    }
-
-    /**
-     * Connect the client and select the folder to poll.
-     */
-    protected function connect(): void
-    {
-        $this->mailbox->connect();
-
-        $this->select($this->folder());
-    }
-
-    /**
      * Select the folder and reset the arrival cursor when UID validity changes.
      */
-    protected function select(FolderInterface $folder): void
+    protected function select(): void
     {
-        $selection = $folder->select(true);
+        $selection = $this->folder->select(true);
 
         if ($this->selection === null || $this->selection->uidValidity() !== $selection->uidValidity()) {
-            $this->nextUid = $selection->uidNext() ?? $this->getNextUid($folder);
+            $this->nextUid = $selection->uidNext() ?? $this->getNextUid();
         }
 
         $this->selection = $selection;
@@ -140,9 +111,9 @@ class Poll
     /**
      * Determine the next UID from the folder's existing messages.
      */
-    protected function getNextUid(FolderInterface $folder): int
+    protected function getNextUid(): int
     {
-        return ($folder->messages()->orderByUid('desc')->first()?->uid() ?? 0) + 1;
+        return ($this->folder->messages()->orderByUid('desc')->first()?->uid() ?? 0) + 1;
     }
 
     /**
@@ -151,7 +122,7 @@ class Poll
     protected function disconnect(): void
     {
         try {
-            $this->mailbox->disconnect();
+            $this->folder->mailbox()->disconnect();
         } catch (Exception) {
             // Do nothing.
         }

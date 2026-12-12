@@ -4,6 +4,7 @@ use Carbon\Carbon;
 use DirectoryTree\ImapEngine\Connection\ImapConnection;
 use DirectoryTree\ImapEngine\Connection\Streams\FakeStream;
 use DirectoryTree\ImapEngine\Exceptions\ImapConnectionClosedException;
+use DirectoryTree\ImapEngine\Folder;
 use DirectoryTree\ImapEngine\Idle\Events\EventInterface;
 use DirectoryTree\ImapEngine\Idle\Events\FolderSelected;
 use DirectoryTree\ImapEngine\Idle\Events\MessageExpunged;
@@ -18,15 +19,15 @@ test('watcher delivers mailbox changes without fetching and closes when stopped'
     $stream->open();
     $stream->feed([
         '* OK Welcome', 'TAG1 OK LOGIN completed',
-        '* LIST () "/" "INBOX"', 'TAG2 OK LIST completed',
-        '* 1 EXISTS', '* OK [UIDVALIDITY 777]', 'TAG3 OK SELECT completed',
+        '* 1 EXISTS', '* OK [UIDVALIDITY 777]', 'TAG2 OK SELECT completed',
         '+ idling', '* 4 EXISTS', '* 2 FETCH (FLAGS (\\Seen))', '* 3 EXPUNGE',
     ]);
     $mailbox = new Mailbox;
     $mailbox->connect(new ImapConnection($stream));
+    $folder = new Folder($mailbox, 'INBOX');
     $received = [];
 
-    (new Watch($mailbox, 'INBOX', 30))->await(function (EventInterface $event) use (&$received) {
+    (new Watch($folder, 30))->await(function (EventInterface $event) use (&$received) {
         $received[] = $event;
 
         return ! $event instanceof MessageExpunged;
@@ -47,14 +48,14 @@ test('callback connection exceptions propagate instead of causing a reconnect', 
     $stream->open();
     $stream->feed([
         '* OK Welcome', 'TAG1 OK LOGIN completed',
-        '* LIST () "/" "INBOX"', 'TAG2 OK LIST completed',
-        'TAG3 OK SELECT completed', '+ idling', '* 4 EXISTS',
+        'TAG2 OK SELECT completed', '+ idling', '* 4 EXISTS',
     ]);
     $mailbox = new Mailbox;
     $mailbox->connect(new ImapConnection($stream));
+    $folder = new Folder($mailbox, 'INBOX');
     $exception = new ImapConnectionClosedException('Application callback failed');
 
-    expect(fn () => (new Watch($mailbox, 'INBOX', 30))->await(function (EventInterface $event) use ($exception) {
+    expect(fn () => (new Watch($folder, 30))->await(function (EventInterface $event) use ($exception) {
         if ($event instanceof MessagesExist) {
             throw $exception;
         }
@@ -68,8 +69,7 @@ test('watcher emits a fresh selection after reconnecting', function () {
     $first->open();
     $first->feed([
         '* OK Welcome', 'TAG1 OK LOGIN completed',
-        '* LIST () "/" "INBOX"', 'TAG2 OK LIST completed',
-        '* OK [UIDVALIDITY 777]', 'TAG3 OK SELECT completed',
+        '* OK [UIDVALIDITY 777]', 'TAG2 OK SELECT completed',
         '+ idling', '* Bye Restarting',
     ]);
     $second = new FakeStream;
@@ -79,10 +79,12 @@ test('watcher emits a fresh selection after reconnecting', function () {
         '* OK [UIDVALIDITY 888]', 'TAG2 OK SELECT completed',
     ]);
     $mailbox = new ScriptedMailbox(new ImapConnection($first), new ImapConnection($second));
+    $folder = new Folder($mailbox, 'Archive/&AMk-quipe &- RH');
     $validities = [];
 
-    (new Watch($mailbox, 'INBOX', 30))->await(function (EventInterface $event) use (&$validities) {
+    (new Watch($folder, 30))->await(function (EventInterface $event) use (&$validities) {
         expect($event)->toBeInstanceOf(FolderSelected::class);
+        expect($event->folder())->toBe('Archive/&AMk-quipe &- RH');
         $validities[] = $event->selection()->uidValidity();
 
         return count($validities) < 2;
@@ -91,16 +93,19 @@ test('watcher emits a fresh selection after reconnecting', function () {
     expect($validities)->toBe([777, 888]);
     expect($first->opened())->toBeFalse();
     expect($second->opened())->toBeFalse();
-    $second->assertWritten('TAG2 SELECT "INBOX"');
+    $first->assertWritten('TAG2 SELECT "Archive/&AMk-quipe &- RH"');
+    $first->assertNotWritten('LIST');
+    $second->assertWritten('TAG2 SELECT "Archive/&AMk-quipe &- RH"');
     $second->assertNotWritten('LIST');
 });
 
-test('watcher does not resolve the folder when stopped before starting', function (bool $callable) {
+test('watcher does not connect when stopped before starting', function (bool $callable) {
     $mailbox = new ScriptedMailbox;
+    $folder = new Folder($mailbox, 'INBOX');
     $received = [];
     $timeout = $callable ? fn () => false : 0;
 
-    (new Watch($mailbox, 'INBOX', $timeout))->await(function (EventInterface $event) use (&$received) {
+    (new Watch($folder, $timeout))->await(function (EventInterface $event) use (&$received) {
         $received[] = $event;
     });
 
@@ -116,17 +121,17 @@ test('watcher honors renewal intervals longer than 29 minutes', function () {
     $stream->open();
     $stream->feed([
         '* OK Welcome', 'TAG1 OK LOGIN completed',
-        '* LIST () "/" "INBOX"', 'TAG2 OK LIST completed',
-        'TAG3 OK SELECT completed',
-        '+ idling', '* 4 EXISTS', '* 5 EXISTS', '* 3 EXPUNGE', 'TAG4 OK IDLE completed',
+        'TAG2 OK SELECT completed',
+        '+ idling', '* 4 EXISTS', '* 5 EXISTS', '* 3 EXPUNGE', 'TAG3 OK IDLE completed',
         '+ idling', '* 6 EXISTS',
     ]);
     $mailbox = new Mailbox;
     $mailbox->connect(new ImapConnection($stream));
+    $folder = new Folder($mailbox, 'INBOX');
     $received = [];
 
     try {
-        (new Watch($mailbox, 'INBOX', 3600))->await(function (EventInterface $event) use ($stream, &$received) {
+        (new Watch($folder, 3600))->await(function (EventInterface $event) use ($stream, &$received) {
             $received[] = $event::class;
 
             if ($event instanceof MessagesExist && $event->count() === 4) {
@@ -149,7 +154,7 @@ test('watcher honors renewal intervals longer than 29 minutes', function () {
         MessageExpunged::class, MessagesExist::class,
     ]);
     $stream->assertWritten('DONE');
-    $stream->assertWritten('TAG5 IDLE');
+    $stream->assertWritten('TAG4 IDLE');
 });
 
 test('watcher reads the mailbox timeout when finishing idle', function () {
@@ -157,9 +162,8 @@ test('watcher reads the mailbox timeout when finishing idle', function () {
     $stream = new FakeStream;
     $stream->feed([
         '* OK Welcome', 'TAG1 OK LOGIN completed',
-        '* LIST () "/" "INBOX"', 'TAG2 OK LIST completed',
-        'TAG3 OK SELECT completed',
-        '+ idling', '* 4 EXISTS', '* 3 EXPUNGE', 'TAG4 OK IDLE completed',
+        'TAG2 OK SELECT completed',
+        '+ idling', '* 4 EXISTS', '* 3 EXPUNGE', 'TAG3 OK IDLE completed',
     ]);
     $mailbox = new class extends Mailbox
     {
@@ -174,8 +178,9 @@ test('watcher reads the mailbox timeout when finishing idle', function () {
 
     try {
         $mailbox->connect(new ImapConnection($stream));
+        $folder = new Folder($mailbox, 'INBOX');
 
-        (new Watch($mailbox, 'INBOX', 30))->await(function (EventInterface $event) use ($mailbox, $stream, &$completionTimeout) {
+        (new Watch($folder, 30))->await(function (EventInterface $event) use ($mailbox, $stream, &$completionTimeout) {
             if ($event instanceof MessagesExist) {
                 $mailbox->timeout = 90;
                 Carbon::setTestNow(Carbon::now()->addSeconds(31));
@@ -203,17 +208,17 @@ test('watcher renews busy idle sessions and preserves queued updates', function 
     $stream->open();
     $stream->feed([
         '* OK Welcome', 'TAG1 OK LOGIN completed',
-        '* LIST () "/" "INBOX"', 'TAG2 OK LIST completed',
-        'TAG3 OK SELECT completed',
-        '+ idling', '* 4 EXISTS', '* 3 EXPUNGE', 'TAG4 OK IDLE completed',
+        'TAG2 OK SELECT completed',
+        '+ idling', '* 4 EXISTS', '* 3 EXPUNGE', 'TAG3 OK IDLE completed',
         '+ idling', '* 5 EXISTS',
     ]);
     $mailbox = new Mailbox;
     $mailbox->connect(new ImapConnection($stream));
+    $folder = new Folder($mailbox, 'INBOX');
     $received = [];
 
     try {
-        (new Watch($mailbox, 'INBOX', 30))->await(function (EventInterface $event) use (&$received) {
+        (new Watch($folder, 30))->await(function (EventInterface $event) use (&$received) {
             $received[] = $event::class;
 
             if ($event instanceof MessagesExist && $event->count() === 4) {
@@ -228,5 +233,5 @@ test('watcher renews busy idle sessions and preserves queued updates', function 
 
     expect($received)->toBe([FolderSelected::class, MessagesExist::class, MessageExpunged::class, MessagesExist::class]);
     $stream->assertWritten('DONE');
-    $stream->assertWritten('TAG5 IDLE');
+    $stream->assertWritten('TAG4 IDLE');
 });

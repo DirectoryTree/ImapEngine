@@ -19,11 +19,10 @@ use Generator;
 class Watch
 {
     /**
-     * Constructor.
+     * Create a watcher for a folder on a dedicated connection.
      */
     public function __construct(
-        protected Mailbox $mailbox,
-        protected string $folder,
+        protected FolderInterface $folder,
         protected Closure|int $timeout,
         protected array $options = [],
     ) {}
@@ -55,18 +54,16 @@ class Watch
      */
     protected function events(): Generator
     {
-        $folder = null;
+        $mailbox = $this->folder->mailbox();
 
         while (is_numeric($seconds = value($this->timeout)) && $seconds > 0) {
-            $folder ??= $this->mailbox->folders()->findOrFail($this->folder);
-
-            if (! $this->mailbox->selected($folder)) {
-                yield new FolderSelected($this->folder, $folder->select(true, ...$this->options));
+            if (! $mailbox->selected($this->folder)) {
+                yield new FolderSelected($this->folder->path(), $this->folder->select(true, ...$this->options));
             }
 
             $seconds = max((int) $seconds, 1);
 
-            $session = $this->mailbox->connection()->idle();
+            $session = $mailbox->connection()->idle();
 
             try {
                 foreach ($session->responses($seconds) as $response) {
@@ -81,7 +78,7 @@ class Watch
             }
 
             try {
-                foreach ($session->finish($this->mailbox->config('timeout')) as $response) {
+                foreach ($session->finish($mailbox->config('timeout')) as $response) {
                     yield $this->toEvent($response);
                 }
             } catch (ImapConnectionClosedException|ImapConnectionTimedOutException) {
@@ -103,7 +100,7 @@ class Watch
             default => UnknownEvent::class,
         };
 
-        return new $event($this->folder, $response);
+        return new $event($this->folder->path(), $response);
     }
 
     /**
@@ -111,10 +108,12 @@ class Watch
      */
     protected function disconnect(): void
     {
-        if ($this->mailbox->connected()) {
-            $this->mailbox->connection()->disconnect();
+        $mailbox = $this->folder->mailbox();
+
+        if ($mailbox->connected()) {
+            $mailbox->connection()->disconnect();
         }
 
-        $this->mailbox->disconnect();
+        $mailbox->disconnect();
     }
 }

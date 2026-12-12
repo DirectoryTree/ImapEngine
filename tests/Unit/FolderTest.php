@@ -15,6 +15,35 @@ use DirectoryTree\ImapEngine\MessageInterface;
 use DirectoryTree\ImapEngine\MessageQuery;
 use Tests\Support\ScriptedMailbox;
 
+test('cloning a folder opens an independent connection only when needed', function () {
+    $original = ImapConnection::fake([
+        '* OK Welcome', 'TAG1 OK LOGIN completed',
+        'TAG2 OK SELECT completed',
+    ]);
+    $dedicated = ImapConnection::fake([
+        '* OK Welcome', 'TAG1 OK LOGIN completed',
+        'TAG2 OK SELECT completed',
+        '* BYE Logging out', 'TAG3 OK LOGOUT completed',
+    ]);
+    $mailbox = new ScriptedMailbox($original, $dedicated);
+    $folder = new Folder($mailbox, 'INBOX');
+    $folder->select();
+
+    $clone = clone $folder;
+
+    expect($clone->is($folder))->toBeTrue();
+    expect($clone->mailbox()->connected())->toBeFalse();
+    expect($clone->mailbox()->selected($clone))->toBeFalse();
+    expect($clone->connection())->toBe($dedicated);
+
+    $clone->mailbox()->disconnect();
+
+    expect($mailbox->connected())->toBeTrue();
+    expect($mailbox->selected($folder))->toBeTrue();
+    expect($folder->connection())->toBe($original);
+    $original->disconnect();
+});
+
 test('folder idle retrieves arrivals while events only delivers notifications', function (bool $retrieve) {
     $application = new FakeStream;
     $application->feed([
@@ -28,12 +57,11 @@ test('folder idle retrieves arrivals while events only delivers notifications', 
     $watching = new FakeStream;
     $watching->feed([
         '* OK Welcome', 'TAG1 OK LOGIN completed',
-        '* LIST () "/" "INBOX"', 'TAG2 OK LIST completed',
-        '* 1 EXISTS', '* OK [UIDVALIDITY 1]', '* OK [UIDNEXT 7]', 'TAG3 OK SELECT completed',
+        '* 1 EXISTS', '* OK [UIDVALIDITY 1]', '* OK [UIDNEXT 7]', 'TAG2 OK SELECT completed',
         '+ idling', '* 3 EXISTS',
     ]);
     $mailbox = new ScriptedMailbox(new ImapConnection($application), new ImapConnection($watching));
-    $folder = new Folder($mailbox, 'INBOX');
+    $folder = new Folder($mailbox, 'Archive/&AMk-quipe &- RH');
     $received = [];
     $uids = [];
 
@@ -61,7 +89,10 @@ test('folder idle retrieves arrivals while events only delivers notifications', 
         expect($uids)->toBe($retrieve ? [7, 9] : []);
         expect($application->opened())->toBeTrue();
         expect($watching->opened())->toBeFalse();
+        $watching->assertWritten('TAG2 SELECT "Archive/&AMk-quipe &- RH"');
+        $watching->assertNotWritten('LIST');
         if ($retrieve) {
+            $application->assertWritten('TAG3 SELECT "Archive/&AMk-quipe &- RH"');
             $application->assertWritten('UID FETCH');
             $application->assertWritten('SEEN');
         } else {
@@ -88,8 +119,7 @@ test('folder idle preserves or replaces the arrival cursor after reconnecting', 
     $watching = new FakeStream;
     $watching->feed([
         '* OK Welcome', 'TAG1 OK LOGIN completed',
-        '* LIST () "/" "INBOX"', 'TAG2 OK LIST completed',
-        '* 1 EXISTS', '* OK [UIDVALIDITY 1]', '* OK [UIDNEXT 7]', 'TAG3 OK SELECT completed',
+        '* 1 EXISTS', '* OK [UIDVALIDITY 1]', '* OK [UIDNEXT 7]', 'TAG2 OK SELECT completed',
         '+ idling', '* BYE Restarting',
     ]);
     $reconnected = new FakeStream;
@@ -132,13 +162,11 @@ test('folder polling propagates callback exceptions', function (string $exceptio
     $polling = new FakeStream;
     $polling->feed([
         '* OK Welcome', 'TAG1 OK LOGIN completed',
-        '* LIST () "/" "INBOX"', 'TAG2 OK LIST completed',
-        '* OK [UIDNEXT 2]', 'TAG3 OK SELECT completed',
-        '* LIST () "/" "INBOX"', 'TAG4 OK LIST completed',
-        '* OK [UIDNEXT 3]', 'TAG5 OK SELECT completed',
-        'TAG6 OK NOOP completed',
-        '* SEARCH 2', 'TAG7 OK SEARCH completed',
-        '* 2 FETCH (UID 2 FLAGS ())', 'TAG8 OK FETCH completed',
+        '* OK [UIDNEXT 2]', 'TAG2 OK SELECT completed',
+        '* OK [UIDNEXT 3]', 'TAG3 OK SELECT completed',
+        'TAG4 OK NOOP completed',
+        '* SEARCH 2', 'TAG5 OK SEARCH completed',
+        '* 2 FETCH (UID 2 FLAGS ())', 'TAG6 OK FETCH completed',
     ]);
     $mailbox = new ScriptedMailbox(new ImapConnection($application), new ImapConnection($polling));
     $mailbox->connect();
