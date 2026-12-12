@@ -2,6 +2,7 @@
 
 namespace DirectoryTree\ImapEngine;
 
+use DirectoryTree\ImapEngine\Connection\ConnectionInterface;
 use DirectoryTree\ImapEngine\Idle\Events\EventInterface;
 use DirectoryTree\ImapEngine\Selection\OptionInterface;
 use DirectoryTree\ImapEngine\Selection\Result;
@@ -12,6 +13,11 @@ interface FolderInterface
      * Get the folder's mailbox.
      */
     public function mailbox(): MailboxInterface;
+
+    /**
+     * Get the mailbox connection with this folder selected.
+     */
+    public function connection(): ConnectionInterface;
 
     /**
      * Get the folder path.

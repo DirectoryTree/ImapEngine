@@ -275,7 +275,7 @@ test('mailbox rejects enabling qresync after examining a folder', function () {
     $stream->assertNotWritten('ENABLE QRESYNC');
 });
 
-test('message query fetches changes without searching first', function () {
+test('a saved query reselects its folder and fetches changes without searching first', function () {
     $stream = new FakeStream;
     $stream->open();
     $stream->feed([
@@ -283,19 +283,23 @@ test('message query fetches changes without searching first', function () {
         'TAG1 OK Logged in',
         '* 3 EXISTS',
         'TAG2 OK SELECT completed',
+        'TAG3 OK SELECT completed',
         '* CAPABILITY IMAP4rev1 CONDSTORE',
-        'TAG3 OK CAPABILITY completed',
+        'TAG4 OK CAPABILITY completed',
+        'TAG5 OK SELECT completed',
         '* 2 FETCH (UID 7 FLAGS (\\Seen) MODSEQ (43))',
-        'TAG4 OK FETCH completed',
+        'TAG6 OK FETCH completed',
     ]);
 
     $mailbox = Mailbox::make();
     $mailbox->connect(new ImapConnection($stream));
-    $folder = new Folder($mailbox, 'INBOX');
+    $query = (new Folder($mailbox, 'INBOX'))->messages();
+    (new Folder($mailbox, 'Archive'))->select();
 
-    $changes = $folder->messages()->changesSince(42, [1, 2, 7]);
+    $changes = $query->changesSince(42, [1, 2, 7]);
 
-    $stream->assertWritten('TAG4 UID FETCH 1:2,7 (FLAGS) (CHANGEDSINCE 42)');
+    $stream->assertWritten('TAG5 SELECT "INBOX"');
+    $stream->assertWritten('TAG6 UID FETCH 1:2,7 (FLAGS) (CHANGEDSINCE 42)');
     $stream->assertNotWritten('UID SEARCH');
     expect($changes->messages()[0]->uid())->toBe(7);
 });

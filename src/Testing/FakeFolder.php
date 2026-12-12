@@ -4,6 +4,7 @@ namespace DirectoryTree\ImapEngine\Testing;
 
 use DirectoryTree\ImapEngine\Collections\MessageCollection;
 use DirectoryTree\ImapEngine\ComparesFolders;
+use DirectoryTree\ImapEngine\Connection\ConnectionInterface;
 use DirectoryTree\ImapEngine\Exceptions\Exception;
 use DirectoryTree\ImapEngine\ExpungeResult;
 use DirectoryTree\ImapEngine\FolderInterface;
@@ -66,6 +67,16 @@ class FakeFolder implements FolderInterface
     public function mailbox(): MailboxInterface
     {
         return $this->mailbox ?? throw new Exception('Folder has no mailbox.');
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function connection(): ConnectionInterface
+    {
+        $this->select();
+
+        return $this->mailbox()->connection();
     }
 
     /**

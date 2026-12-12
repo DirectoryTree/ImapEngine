@@ -181,9 +181,7 @@ class Message implements Arrayable, JsonSerializable, MessageInterface
     {
         $flag = Enum::value($flag);
 
-        $result = $this->folder->mailbox()
-            ->connection()
-            ->store($this->uid(), $flag, mode: $operation);
+        $result = $this->folder->connection()->store($this->uid(), $flag, mode: $operation);
 
         $receivedFlags = false;
 
@@ -220,7 +218,7 @@ class Message implements Arrayable, JsonSerializable, MessageInterface
             );
         }
 
-        $response = $mailbox->connection()->copy($this->uid(), $folder);
+        $response = $this->folder->connection()->copy($this->uid(), $folder);
 
         return MessageResponseParser::getUidFromCopy($response);
     }
@@ -236,7 +234,7 @@ class Message implements Arrayable, JsonSerializable, MessageInterface
 
         switch (true) {
             case $mailbox->capabilities()->supports('MOVE'):
-                $response = $mailbox->connection()->move($this->uid(), $folder);
+                $response = $this->folder->connection()->move($this->uid(), $folder);
 
                 return MessageResponseParser::getUidFromCopy($response);
 
@@ -486,13 +484,7 @@ class Message implements Arrayable, JsonSerializable, MessageInterface
             return $this->data->get($key);
         }
 
-        if ($length !== null) {
-            $this->folder->select();
-        }
-
-        $response = $this->folder->mailbox()
-            ->connection()
-            ->fetch($this->uid(), ($peek ? $item->peek() : $item)->toImap());
+        $response = $this->folder->connection()->fetch($this->uid(), ($peek ? $item->peek() : $item)->toImap());
 
         if (! $data = $response->messages()->first()) {
             return null;
@@ -561,10 +553,7 @@ class Message implements Arrayable, JsonSerializable, MessageInterface
      */
     protected function fetchHead(): ?string
     {
-        $response = $this->folder
-            ->mailbox()
-            ->connection()
-            ->fetch($this->uid(), 'BODY.PEEK[HEADER]');
+        $response = $this->folder->connection()->fetch($this->uid(), 'BODY.PEEK[HEADER]');
 
         if (! $data = $response->messages()->first()) {
             return null;
@@ -580,10 +569,7 @@ class Message implements Arrayable, JsonSerializable, MessageInterface
      */
     protected function fetchBodyStructureData(): ?ListData
     {
-        $response = $this->folder
-            ->mailbox()
-            ->connection()
-            ->fetch($this->uid(), 'BODYSTRUCTURE');
+        $response = $this->folder->connection()->fetch($this->uid(), 'BODYSTRUCTURE');
 
         if (! $data = $response->messages()->first()) {
             return null;

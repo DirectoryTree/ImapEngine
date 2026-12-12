@@ -440,6 +440,25 @@ test('failed examination still invalidates the previous selection', function () 
     $stream->assertWritten('TAG4 SELECT "INBOX"');
 });
 
+test('the folder connection selects its folder only when needed', function () {
+    $connection = ImapConnection::fake([
+        '* OK Welcome', 'TAG1 OK LOGIN completed',
+        'TAG2 OK SELECT completed', 'TAG3 OK SELECT completed',
+    ]);
+    $mailbox = new Mailbox;
+    $mailbox->connect($connection);
+    $inbox = new Folder($mailbox, 'INBOX');
+    (new Folder($mailbox, 'Archive'))->select();
+
+    expect($inbox->connection())->toBe($connection);
+    expect($mailbox->selected($inbox))->toBeTrue();
+    expect($inbox->connection())->toBe($connection);
+
+    $connection->stream()->assertWritten('TAG3 SELECT "INBOX"');
+    $connection->stream()->assertNotWritten('TAG4 SELECT');
+    $connection->disconnect();
+});
+
 test('expunge selects its own folder before removing messages', function (?int $uid) {
     $connection = ImapConnection::fake([
         '* OK Welcome', 'TAG1 OK LOGIN completed',

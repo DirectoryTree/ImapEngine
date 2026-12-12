@@ -20,7 +20,8 @@ test('it moves message using MOVE when capable and returns the new UID', functio
         'TAG1 OK Logged in',
         '* CAPABILITY IMAP4rev1 STARTTLS MOVE AUTH=PLAIN',
         'TAG2 OK CAPABILITY completed',
-        'TAG3 OK [COPYUID 1234567890 1 42] MOVE completed',
+        'TAG3 OK SELECT completed',
+        'TAG4 OK [COPYUID 1234567890 1 42] MOVE completed',
     ]));
 
     $folder = new Folder($mailbox, 'INBOX', [], '/');
@@ -48,8 +49,9 @@ test('it copies and then deletes message using UIDPLUS when incapable of MOVE an
         'TAG1 OK Logged in',
         '* CAPABILITY IMAP4rev1 STARTTLS UIDPLUS AUTH=PLAIN',
         'TAG2 OK CAPABILITY completed',
-        'TAG3 OK [COPYUID 1234567890 1 123] COPY completed',
-        'TAG4 OK STORE completed',
+        'TAG3 OK SELECT completed',
+        'TAG4 OK [COPYUID 1234567890 1 123] COPY completed',
+        'TAG5 OK STORE completed',
     ]));
 
     $folder = new Folder($mailbox, 'INBOX', [], '/');
@@ -77,8 +79,8 @@ test('it only expunges the deleted message', function () {
     $stream->feed([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
-        'TAG2 OK STORE completed',
-        'TAG3 OK SELECT completed',
+        'TAG2 OK SELECT completed',
+        'TAG3 OK STORE completed',
         'TAG4 OK UID EXPUNGE completed',
     ]);
 
@@ -97,7 +99,8 @@ test('it only expunges the deleted message', function () {
 
     $message->delete(expunge: true);
 
-    $stream->assertWritten('TAG2 UID STORE 42 +FLAGS.SILENT (\Deleted)');
+    $stream->assertWritten('TAG2 SELECT "INBOX"');
+    $stream->assertWritten('TAG3 UID STORE 42 +FLAGS.SILENT (\Deleted)');
     $stream->assertWritten('TAG4 UID EXPUNGE 42');
 });
 
@@ -135,9 +138,9 @@ test('it can mark and unmark a message as flagged', function () {
     $mailbox->connect(ImapConnection::fake([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
-        '* CAPABILITY IMAP4rev1 STARTTLS AUTH=PLAIN',
-        'TAG2 OK CAPABILITY completed',
+        'TAG2 OK SELECT completed',
         'TAG3 OK STORE completed',
+        'TAG4 OK STORE completed',
     ]));
 
     $folder = new Folder($mailbox, 'INBOX', [], '/');
@@ -174,8 +177,9 @@ test('it retains data returned while updating a message flag', function () {
     $mailbox->connect(ImapConnection::fake([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
         '* 1 FETCH (UID 1 FLAGS (\\Seen \\Flagged) MODSEQ (44))',
-        'TAG2 OK STORE completed',
+        'TAG3 OK STORE completed',
     ]));
 
     $folder = new Folder($mailbox, 'INBOX', [], '/');
@@ -300,10 +304,11 @@ test('it fetches text content from body structure when body is not loaded', func
     $mailbox->connect(ImapConnection::fake([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
         '* 1 FETCH (UID 1 BODY[1] {12}',
         'Hello World!',
         ')',
-        'TAG2 OK FETCH completed',
+        'TAG3 OK FETCH completed',
     ]));
 
     $folder = new Folder($mailbox, 'INBOX', [], '/');
@@ -333,10 +338,11 @@ test('it fetches html content from body structure when body is not loaded', func
     $mailbox->connect(ImapConnection::fake([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
         '* 1 FETCH (UID 1 BODY[1] {21}',
         '<p>Hello World!</p>',
         ')',
-        'TAG2 OK FETCH completed',
+        'TAG3 OK FETCH completed',
     ]));
 
     $folder = new Folder($mailbox, 'INBOX', [], '/');
@@ -368,10 +374,11 @@ test('it decodes base64 encoded content when lazy loading', function () {
     $mailbox->connect(ImapConnection::fake([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
         '* 1 FETCH (UID 1 BODY[1] {'.(strlen($encodedContent) + 2).'}',
         $encodedContent,
         ')',
-        'TAG2 OK FETCH completed',
+        'TAG3 OK FETCH completed',
     ]));
 
     $folder = new Folder($mailbox, 'INBOX', [], '/');
@@ -401,10 +408,11 @@ test('it decodes quoted-printable encoded content when lazy loading', function (
     $mailbox->connect(ImapConnection::fake([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
         '* 1 FETCH (UID 1 BODY[1] {'.(strlen($encodedContent) + 2).'}',
         $encodedContent,
         ')',
-        'TAG2 OK FETCH completed',
+        'TAG3 OK FETCH completed',
     ]));
 
     $folder = new Folder($mailbox, 'INBOX', [], '/');
@@ -436,10 +444,11 @@ test('it converts charset to utf-8 when lazy loading', function () {
     $mailbox->connect(ImapConnection::fake([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
         '* 1 FETCH (UID 1 BODY[1] {'.(strlen($encodedContent) + 2).'}',
         $encodedContent,
         ')',
-        'TAG2 OK FETCH completed',
+        'TAG3 OK FETCH completed',
     ]));
 
     $folder = new Folder($mailbox, 'INBOX', [], '/');
@@ -501,10 +510,11 @@ test('it fetches text from multipart message body structure', function () {
     $mailbox->connect(ImapConnection::fake([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
         '* 1 FETCH (UID 1 BODY[1] {14}',
         'Hello World!',
         ')',
-        'TAG2 OK FETCH completed',
+        'TAG3 OK FETCH completed',
     ]));
 
     $folder = new Folder($mailbox, 'INBOX', [], '/');
@@ -535,10 +545,11 @@ test('it fetches html from multipart message body structure', function () {
     $mailbox->connect(ImapConnection::fake([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
         '* 1 FETCH (UID 1 BODY[2] {21}',
         '<p>Hello World!</p>',
         ')',
-        'TAG2 OK FETCH completed',
+        'TAG3 OK FETCH completed',
     ]));
 
     $folder = new Folder($mailbox, 'INBOX', [], '/');
@@ -569,14 +580,15 @@ test('it fetches body structure automatically when not preloaded', function () {
     $mailbox->connect(ImapConnection::fake([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
         // Response for BODYSTRUCTURE fetch
         '* 1 FETCH (UID 1 BODYSTRUCTURE ("text" "plain" ("charset" "utf-8") NIL NIL "7bit" 12 1 NIL NIL NIL))',
-        'TAG2 OK FETCH completed',
+        'TAG3 OK FETCH completed',
         // Response for BODY[1] fetch
         '* 1 FETCH (UID 1 BODY[1] {14}',
         'Hello World!',
         ')',
-        'TAG3 OK FETCH completed',
+        'TAG4 OK FETCH completed',
     ]));
 
     $folder = new Folder($mailbox, 'INBOX', [], '/');
@@ -604,14 +616,15 @@ test('it fetches body structure automatically for html when not preloaded', func
     $mailbox->connect(ImapConnection::fake([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
         // Response for BODYSTRUCTURE fetch
         '* 1 FETCH (UID 1 BODYSTRUCTURE ("text" "html" ("charset" "utf-8") NIL NIL "7bit" 19 1 NIL NIL NIL))',
-        'TAG2 OK FETCH completed',
+        'TAG3 OK FETCH completed',
         // Response for BODY[1] fetch
         '* 1 FETCH (UID 1 BODY[1] {21}',
         '<p>Hello World!</p>',
         ')',
-        'TAG3 OK FETCH completed',
+        'TAG4 OK FETCH completed',
     ]));
 
     $folder = new Folder($mailbox, 'INBOX', [], '/');
@@ -709,10 +722,11 @@ test('it fetches headers from server', function () {
     $mailbox->connect(ImapConnection::fake([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
         '* 1 FETCH (UID 1 BODY[HEADER] {'.strlen($headers).'}',
         $headers,
         ')',
-        'TAG2 OK FETCH completed',
+        'TAG3 OK FETCH completed',
     ]));
 
     $folder = new Folder($mailbox, 'INBOX', [], '/');

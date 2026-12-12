@@ -25,16 +25,17 @@ it('resumes from selected UIDs despite deleted messages and later arrivals', fun
         'TAG1 OK Logged in',
         '* STATUS "INBOX" (UIDNEXT 26 UIDVALIDITY 42)',
         'TAG2 OK STATUS completed',
+        'TAG3 OK SELECT completed',
         '* SEARCH 14 2 25 1',
-        'TAG3 OK SEARCH completed',
+        'TAG4 OK SEARCH completed',
         ...array_map(fn (int $uid) => "* 1 FETCH (UID {$uid} FLAGS (\\Seen))", array_reverse($fetched)),
-        'TAG4 OK FETCH completed',
+        'TAG5 OK FETCH completed',
         '* STATUS "INBOX" (UIDNEXT 100 UIDVALIDITY 42)',
-        'TAG5 OK STATUS completed',
+        'TAG6 OK STATUS completed',
         '* SEARCH '.implode(' ', array_reverse($remaining)),
-        'TAG6 OK SEARCH completed',
+        'TAG7 OK SEARCH completed',
         ...array_map(fn (int $uid) => "* 1 FETCH (UID {$uid} FLAGS (\\Seen))", array_reverse($remaining)),
-        'TAG7 OK FETCH completed',
+        'TAG8 OK FETCH completed',
     ]);
 
     $mailbox = Mailbox::make();
@@ -55,10 +56,10 @@ it('resumes from selected UIDs despite deleted messages and later arrivals', fun
         ->and($second->hasMorePages())->toBeFalse()
         ->and($second->nextCursor())->toBeNull();
 
-    $stream->assertWritten('TAG3 UID SEARCH UID 1:25');
-    $stream->assertWritten('TAG6 UID SEARCH UID '.($ascending ? '3:25' : '1:13'));
-    $stream->assertWritten('TAG4 UID FETCH '.($ascending ? '1:2' : '25,14').' (FLAGS)');
-    $stream->assertNotWritten('TAG8');
+    $stream->assertWritten('TAG4 UID SEARCH UID 1:25');
+    $stream->assertWritten('TAG7 UID SEARCH UID '.($ascending ? '3:25' : '1:13'));
+    $stream->assertWritten('TAG5 UID FETCH '.($ascending ? '1:2' : '25,14').' (FLAGS)');
+    $stream->assertNotWritten('TAG9');
 })->with(['asc', 'desc'])->with([0, 1, 2]);
 
 it('respects filters and content options without modifying the original query', function () {
@@ -69,24 +70,25 @@ it('respects filters and content options without modifying the original query', 
         'TAG1 OK Logged in',
         '* STATUS "INBOX" (UIDNEXT 4 UIDVALIDITY 42)',
         'TAG2 OK STATUS completed',
+        'TAG3 OK SELECT completed',
         '* SEARCH 1 2 3',
-        'TAG3 OK SEARCH completed',
+        'TAG4 OK SEARCH completed',
         '* 3 FETCH (UID 3 FLAGS (\Seen) BODY[HEADER] {0}',
         '',
         ' BODY[TEXT] {4}',
         'Body',
         ')',
-        'TAG4 OK FETCH completed',
+        'TAG5 OK FETCH completed',
         '* STATUS "INBOX" (UIDNEXT 4 UIDVALIDITY 42)',
-        'TAG5 OK STATUS completed',
+        'TAG6 OK STATUS completed',
         '* SEARCH 1 2',
-        'TAG6 OK SEARCH completed',
+        'TAG7 OK SEARCH completed',
         '* 2 FETCH (UID 2 FLAGS () BODY[HEADER] {0}',
         '',
         ' BODY[TEXT] {4}',
         'Next',
         ')',
-        'TAG7 OK FETCH completed',
+        'TAG8 OK FETCH completed',
     ]);
 
     $mailbox = Mailbox::make();
@@ -104,9 +106,9 @@ it('respects filters and content options without modifying the original query', 
         ->and($query->getLimit())->toBe(7)
         ->and($query->getPage())->toBe(3);
 
-    $stream->assertWritten('TAG3 UID SEARCH SINCE 01-Nov-2026 UID 1:3');
-    $stream->assertWritten('TAG6 UID SEARCH SINCE 01-Nov-2026 UID 1:2');
-    $stream->assertWritten('TAG4 UID FETCH 3 (FLAGS BODY.PEEK[HEADER] BODY.PEEK[TEXT])');
+    $stream->assertWritten('TAG4 UID SEARCH SINCE 01-Nov-2026 UID 1:3');
+    $stream->assertWritten('TAG7 UID SEARCH SINCE 01-Nov-2026 UID 1:2');
+    $stream->assertWritten('TAG5 UID FETCH 3 (FLAGS BODY.PEEK[HEADER] BODY.PEEK[TEXT])');
 });
 
 it('paginates identifiers without issuing a content fetch', function () {
@@ -117,8 +119,9 @@ it('paginates identifiers without issuing a content fetch', function () {
         'TAG1 OK Logged in',
         '* STATUS "INBOX" (UIDNEXT 11 UIDVALIDITY 42)',
         'TAG2 OK STATUS completed',
+        'TAG3 OK SELECT completed',
         '* SEARCH 1 2 10',
-        'TAG3 OK SEARCH completed',
+        'TAG4 OK SEARCH completed',
     ]);
 
     $mailbox = Mailbox::make();
@@ -163,8 +166,9 @@ it('rejects a saved cursor from a different mailbox with matching folder and UID
         'TAG1 OK Logged in',
         '* STATUS "INBOX" (UIDNEXT 11 UIDVALIDITY 42)',
         'TAG2 OK STATUS completed',
+        'TAG3 OK SELECT completed',
         '* SEARCH 1 5 10',
-        'TAG3 OK SEARCH completed',
+        'TAG4 OK SEARCH completed',
     ]);
 
     $firstMailbox = Mailbox::make($config);
@@ -201,8 +205,9 @@ it('returns a completed page when no messages match', function () {
         'TAG1 OK Logged in',
         '* STATUS "INBOX" (UIDNEXT 100 UIDVALIDITY 42)',
         'TAG2 OK STATUS completed',
+        'TAG3 OK SELECT completed',
         '* SEARCH',
-        'TAG3 OK SEARCH completed',
+        'TAG4 OK SEARCH completed',
     ]);
 
     $mailbox = Mailbox::make();

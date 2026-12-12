@@ -190,8 +190,9 @@ test('partial body sections are not treated as complete cached parts', function 
     $stream->feed([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
         '* 1 FETCH (UID 7 BODY[1.2] "complete content" EMAILID (M123))',
-        'TAG2 OK FETCH completed',
+        'TAG3 OK FETCH completed',
     ]);
 
     $mailbox = new Mailbox;
@@ -207,7 +208,7 @@ test('partial body sections are not treated as complete cached parts', function 
     expect($message->data()->get('BODY[1.2]'))->toBe('complete content');
     expect($message->data()->get('EMAILID'))->toBe(['M123']);
     expect($message->flags())->toBe(['\\Seen']);
-    $stream->assertWritten('TAG2 UID FETCH 7 (BODY.PEEK[1.2])');
+    $stream->assertWritten('TAG3 UID FETCH 7 (BODY.PEEK[1.2])');
 });
 
 test('body structure is fetched lazily and cached on the message', function () {
@@ -216,8 +217,9 @@ test('body structure is fetched lazily and cached on the message', function () {
     $stream->feed([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
         '* 1 FETCH (UID 7 BODYSTRUCTURE ("text" "plain" NIL NIL NIL "7bit" 7 1))',
-        'TAG2 OK FETCH completed',
+        'TAG3 OK FETCH completed',
     ]);
 
     $mailbox = new Mailbox;
@@ -236,8 +238,8 @@ test('body structure is fetched lazily and cached on the message', function () {
     expect($message->hasBodyStructure())->toBeTrue();
     expect($message->flags())->toBe(['\\Seen']);
     expect($message->bodyStructure(fetch: true))->toBe($structure);
-    $stream->assertWritten('TAG2 UID FETCH 7 (BODYSTRUCTURE)');
-    $stream->assertNotWritten('TAG3');
+    $stream->assertWritten('TAG3 UID FETCH 7 (BODYSTRUCTURE)');
+    $stream->assertNotWritten('TAG4');
 });
 
 test('empty fetched headers do not trigger repeated fetches', function () {
@@ -246,8 +248,9 @@ test('empty fetched headers do not trigger repeated fetches', function () {
     $stream->feed([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
         '* 1 FETCH (UID 7 BODY[HEADER] "")',
-        'TAG2 OK FETCH completed',
+        'TAG3 OK FETCH completed',
     ]);
 
     $mailbox = new Mailbox;
@@ -258,8 +261,8 @@ test('empty fetched headers do not trigger repeated fetches', function () {
     expect($message->head(fetch: true))->toBe('');
     expect($message->data()->has('BODY[HEADER]'))->toBeTrue();
     expect($message->head(fetch: true))->toBe('');
-    $stream->assertWritten('TAG2 UID FETCH 7 (BODY.PEEK[HEADER])');
-    $stream->assertNotWritten('TAG3');
+    $stream->assertWritten('TAG3 UID FETCH 7 (BODY.PEEK[HEADER])');
+    $stream->assertNotWritten('TAG4');
 });
 
 test('lazy body loading ignores unsolicited uid updates before the requested response', function () {
@@ -267,9 +270,10 @@ test('lazy body loading ignores unsolicited uid updates before the requested res
     $stream->feed([
         '* OK Ready',
         'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
         '* 1 FETCH (UID 7 FLAGS (\\Seen) MODSEQ (43))',
         '* 1 FETCH (UID 7 BODY[1.2] "content")',
-        'TAG2 OK FETCH completed',
+        'TAG3 OK FETCH completed',
     ]);
 
     $mailbox = Mailbox::make();
@@ -278,8 +282,8 @@ test('lazy body loading ignores unsolicited uid updates before the requested res
 
     expect($message->bodyPart('1.2'))->toBe('content');
     expect($message->bodyPart('1.2'))->toBe('content');
-    $stream->assertWritten('TAG2 UID FETCH 7 (BODY.PEEK[1.2])');
-    $stream->assertNotWritten('TAG3 UID FETCH');
+    $stream->assertWritten('TAG3 UID FETCH 7 (BODY.PEEK[1.2])');
+    $stream->assertNotWritten('TAG4 UID FETCH');
 });
 
 test('sequence-number fetch data without a uid remains readable but cannot become a message', function () {

@@ -3,6 +3,7 @@
 namespace DirectoryTree\ImapEngine;
 
 use Closure;
+use DirectoryTree\ImapEngine\Connection\ConnectionInterface;
 use DirectoryTree\ImapEngine\Connection\ImapQueryBuilder;
 use DirectoryTree\ImapEngine\Connection\Responses\UntaggedResponse;
 use DirectoryTree\ImapEngine\Exceptions\ImapCapabilityException;
@@ -32,6 +33,16 @@ class Folder implements Arrayable, FolderInterface, JsonSerializable
     public function mailbox(): Mailbox
     {
         return $this->mailbox;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function connection(): ConnectionInterface
+    {
+        $this->select();
+
+        return $this->mailbox->connection();
     }
 
     /**
@@ -220,9 +231,7 @@ class Folder implements Arrayable, FolderInterface, JsonSerializable
      */
     public function expunge(array|int|null $uids = null): ExpungeResult
     {
-        $this->select();
-
-        return ExpungeResult::fromResponses($this->mailbox->connection()->expunge($uids));
+        return ExpungeResult::fromResponses($this->connection()->expunge($uids));
     }
 
     /**

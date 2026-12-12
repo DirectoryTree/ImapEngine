@@ -5,7 +5,6 @@ namespace DirectoryTree\ImapEngine;
 use BackedEnum;
 use DateTimeInterface;
 use DirectoryTree\ImapEngine\Collections\MessageCollection;
-use DirectoryTree\ImapEngine\Connection\ConnectionInterface;
 use DirectoryTree\ImapEngine\Connection\ImapQueryBuilder;
 use DirectoryTree\ImapEngine\Connection\Tokens\Token;
 use DirectoryTree\ImapEngine\Enums\ImapFlag;
@@ -125,7 +124,7 @@ class MessageQuery implements MessageQueryInterface
             $items[] = MessageData::flags()->toImap();
         }
 
-        return $this->connection()->fetch($uids, $items, modifiers: new ChangedSince($modSequence, $vanished));
+        return $this->folder->connection()->fetch($uids, $items, modifiers: new ChangedSince($modSequence, $vanished));
     }
 
     /**
@@ -133,7 +132,7 @@ class MessageQuery implements MessageQueryInterface
      */
     public function append(string $message, mixed $flags = null, ?DateTimeInterface $date = null): AppendResult
     {
-        return $this->connection()->append(
+        return $this->folder->mailbox()->connection()->append(
             $this->folder->path(), $message, (array) Enum::values($flags), $date,
         );
     }
@@ -177,14 +176,9 @@ class MessageQuery implements MessageQueryInterface
     public function lazy(int $chunkSize = 10): LazyCollection
     {
         return new LazyCollection(function () use ($chunkSize) {
-            $this->folder->select();
-
             $uids = $this->order($this->matchingUids());
 
             foreach ($this->chunkUids($uids, $chunkSize) as $chunk) {
-                // The caller may switch folders between batches.
-                $this->folder->select();
-
                 foreach ($this->load($chunk) as $message) {
                     yield $message;
                 }
@@ -291,9 +285,7 @@ class MessageQuery implements MessageQueryInterface
     {
         $uids = (array) $uids;
 
-        $this->folder->mailbox()
-            ->connection()
-            ->store($uids, [ImapFlag::Deleted->value], mode: '+');
+        $this->folder->connection()->store($uids, [ImapFlag::Deleted->value], mode: '+');
 
         if ($expunge) {
             $this->folder->expunge($uids);
@@ -311,7 +303,7 @@ class MessageQuery implements MessageQueryInterface
             return 0;
         }
 
-        $this->connection()->store($uids, (array) Enum::values($flag), mode: $operation);
+        $this->folder->connection()->store($uids, (array) Enum::values($flag), mode: $operation);
 
         if ($expunge) {
             $this->folder->expunge($uids);
@@ -371,7 +363,7 @@ class MessageQuery implements MessageQueryInterface
             return 0;
         }
 
-        $this->connection()->move($uids, $folder);
+        $this->folder->connection()->move($uids, $folder);
 
         return count($uids);
     }
@@ -387,7 +379,7 @@ class MessageQuery implements MessageQueryInterface
             return 0;
         }
 
-        $this->connection()->copy($uids, $folder);
+        $this->folder->connection()->copy($uids, $folder);
 
         return count($uids);
     }
@@ -485,7 +477,7 @@ class MessageQuery implements MessageQueryInterface
             ]);
         }
 
-        return $this->connection()->fetch($uids->all(), $fetch)->messages()
+        return $this->folder->connection()->fetch($uids->all(), $fetch)->messages()
             ->keyBy(fn (FetchedMessageData $data) => $data->uid());
     }
 
@@ -528,7 +520,7 @@ class MessageQuery implements MessageQueryInterface
             }
         }
 
-        $response = $this->connection()->search([$compiled->criteria()], charset: $charset);
+        $response = $this->folder->connection()->search([$compiled->criteria()], charset: $charset);
 
         return new Collection(array_map(
             fn (Token $token) => $token->value,
@@ -551,7 +543,7 @@ class MessageQuery implements MessageQueryInterface
             $this->query->all();
         }
 
-        $response = $this->connection()->sort($sort, $this->query->toTokens());
+        $response = $this->folder->connection()->sort($sort, $this->query->toTokens());
 
         return new Collection(array_map(
             fn (Token $token) => $token->value,
@@ -565,7 +557,7 @@ class MessageQuery implements MessageQueryInterface
     protected function id(int $id, ImapIdentifier $identifier = ImapIdentifier::Uid): ?FetchedMessageData
     {
         try {
-            return $this->connection()->fetch($id, 'UID', identifier: $identifier)->messages()->first();
+            return $this->folder->connection()->fetch($id, 'UID', identifier: $identifier)->messages()->first();
         } catch (ImapCommandException $e) {
             // IMAP servers may return an error if the message number is not found.
             // If the identifier being used is a message number, and the message
@@ -581,13 +573,5 @@ class MessageQuery implements MessageQueryInterface
             // Otherwise, re-throw the exception.
             throw $e;
         }
-    }
-
-    /**
-     * Get the connection instance.
-     */
-    protected function connection(): ConnectionInterface
-    {
-        return $this->folder->mailbox()->connection();
     }
 }
