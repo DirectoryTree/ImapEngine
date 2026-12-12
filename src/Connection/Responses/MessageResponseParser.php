@@ -5,14 +5,18 @@ namespace DirectoryTree\ImapEngine\Connection\Responses;
 class MessageResponseParser
 {
     /**
-     * Get the UID from a tagged move or copy response.
+     * Get the destination UID from a single-message COPYUID response.
      */
-    public static function getUidFromCopy(TaggedResponse $response): ?int
+    public static function getUidFromCopy(TaggedResponse|UntaggedResponse $response): ?int
     {
-        if (! $value = $response->code()?->tokenAt(3)?->value) {
+        $code = $response->code();
+
+        if ($code?->name() !== 'COPYUID') {
             return null;
         }
 
-        return (int) $value;
+        $uid = $code->tokenAt(3)?->value;
+
+        return $uid && ctype_digit($uid) ? (int) $uid : null;
     }
 }

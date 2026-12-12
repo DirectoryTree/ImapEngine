@@ -83,6 +83,27 @@ test('clones discover their own capabilities without changing the original mailb
     $stream->assertWritten('TAG2 CAPABILITY');
 });
 
+test('dual-version servers only imply rev2 capabilities after enabling rev2', function () {
+    $mailbox = Mailbox::make();
+    $mailbox->connect(ImapConnection::fake([
+        '* OK Ready',
+        'TAG1 OK Logged in',
+        '* CAPABILITY IMAP4rev1 IMAP4rev2 ENABLE MOVE',
+        'TAG2 OK CAPABILITY completed',
+        '* ENABLED IMAP4rev2',
+        'TAG3 OK ENABLE completed',
+    ]));
+
+    expect($mailbox->capabilities()->supports('MOVE'))->toBeTrue();
+    expect($mailbox->capabilities()->supports('IDLE'))->toBeFalse();
+
+    $mailbox->enable('IMAP4rev2');
+
+    expect($mailbox->capabilities()->supports('IDLE'))->toBeTrue();
+    expect($mailbox->capabilities()->has('IDLE'))->toBeFalse();
+    expect($mailbox->capabilities()->enabled('IDLE'))->toBeFalse();
+});
+
 test('enable requires an exact advertised capability', function () {
     $stream = new FakeStream;
     $stream->feed([

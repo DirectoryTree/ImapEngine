@@ -1040,7 +1040,7 @@ test('delete with expunge also expunges folder', function () {
     $stream->assertWritten('TAG5 UID EXPUNGE 1:2');
 });
 
-test('move moves all matching messages to folder', function () {
+test('native move removes the originals without a separate expunge', function (string $capabilities) {
     $stream = new FakeStream;
     $stream->open();
 
@@ -1050,16 +1050,79 @@ test('move moves all matching messages to folder', function () {
         'TAG2 OK SELECT completed',
         '* SEARCH 1 2 3',
         'TAG3 OK SEARCH completed',
-        'TAG4 OK UID MOVE completed',
+        "* CAPABILITY $capabilities", 'TAG4 OK CAPABILITY completed',
+        'TAG5 OK UID MOVE completed',
     ]);
 
     $mailbox = Mailbox::make();
     $mailbox->connect(new ImapConnection($stream));
 
-    $count = query($mailbox)->move('Archive');
+    $count = query($mailbox)->move('Archive', expunge: true);
 
     expect($count)->toBe(3);
-    $stream->assertWritten('TAG4 UID MOVE 1:3 "Archive"');
+    $stream->assertWritten('TAG5 UID MOVE 1:3 "Archive"');
+    $stream->assertNotWritten('UID STORE');
+    $stream->assertNotWritten('EXPUNGE');
+})->with(['IMAP4rev1 MOVE UIDPLUS', 'IMAP4rev2']);
+
+test('move without MOVE support copies and deletes only the matching UIDs', function (bool $expunge) {
+    $connection = ImapConnection::fake([
+        '* OK Welcome', 'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
+        '* SEARCH 3 7', 'TAG3 OK SEARCH completed',
+        '* CAPABILITY IMAP4rev1 UIDPLUS', 'TAG4 OK CAPABILITY completed',
+        'TAG5 OK [COPYUID 777 3,7 42:43] COPY completed',
+        'TAG6 OK STORE completed',
+        ...($expunge ? ['TAG7 OK EXPUNGE completed'] : []),
+    ]);
+    $mailbox = Mailbox::make();
+    $mailbox->connect($connection);
+
+    expect(query($mailbox)->move('Archive', expunge: $expunge))->toBe(2);
+    $connection->stream()->assertWritten('TAG5 UID COPY 3,7 "Archive"');
+    $connection->stream()->assertWritten('TAG6 UID STORE 3,7 +FLAGS.SILENT (\Deleted)');
+
+    if ($expunge) {
+        $connection->stream()->assertWritten('TAG7 UID EXPUNGE 3,7');
+    } else {
+        $connection->stream()->assertNotWritten('EXPUNGE');
+    }
+
+    $connection->disconnect();
+})->with([false, true]);
+
+test('move leaves the originals untouched when the fallback copy fails', function () {
+    $connection = ImapConnection::fake([
+        '* OK Welcome', 'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
+        '* SEARCH 3 7', 'TAG3 OK SEARCH completed',
+        '* CAPABILITY IMAP4rev1 UIDPLUS', 'TAG4 OK CAPABILITY completed',
+        'TAG5 NO COPY failed',
+    ]);
+    $mailbox = Mailbox::make();
+    $mailbox->connect($connection);
+
+    expect(fn () => query($mailbox)->move('Archive', expunge: true))->toThrow(ImapCommandException::class);
+    $connection->stream()->assertNotWritten('UID STORE');
+    $connection->stream()->assertNotWritten('EXPUNGE');
+    $connection->disconnect();
+});
+
+test('move requires MOVE or UIDPLUS before changing any messages', function () {
+    $connection = ImapConnection::fake([
+        '* OK Welcome', 'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
+        '* SEARCH 3 7', 'TAG3 OK SEARCH completed',
+        '* CAPABILITY IMAP4rev1 IMAP4rev2 ENABLE', 'TAG4 OK CAPABILITY completed',
+    ]);
+    $mailbox = Mailbox::make();
+    $mailbox->connect($connection);
+
+    expect(fn () => query($mailbox)->move('Archive'))->toThrow(ImapCapabilityException::class);
+    $connection->stream()->assertNotWritten('UID MOVE');
+    $connection->stream()->assertNotWritten('UID COPY');
+    $connection->stream()->assertNotWritten('UID STORE');
+    $connection->disconnect();
 });
 
 test('move returns zero when no messages match', function () {

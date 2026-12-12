@@ -191,10 +191,10 @@ test('copy and move support both identifier types', function (string $method, Im
     $connection = new ImapConnection($stream);
     $connection->connect('imap.example.com');
 
-    $response = $connection->{$method}('1:3', 'Archive', identifier: $identifier);
+    $result = $connection->{$method}('1:3', 'Archive', identifier: $identifier);
 
     $stream->assertWritten("TAG1 $command 1:3 \"Archive\"");
-    expect($response->successful())->toBeTrue();
+    expect($result->response()->successful())->toBeTrue();
 })->with([
     ['copy', ImapIdentifier::Uid, 'UID COPY'],
     ['copy', ImapIdentifier::MessageNumber, 'COPY'],

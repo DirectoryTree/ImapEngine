@@ -369,7 +369,19 @@ class MessageQuery implements MessageQueryInterface
             return 0;
         }
 
-        $this->folder->connection()->move($uids, $folder);
+        $capabilities = $this->folder->mailbox()->capabilities();
+
+        if ($capabilities->supports('MOVE')) {
+            $this->folder->connection()->move($uids, $folder);
+        } elseif ($capabilities->supports('UIDPLUS')) {
+            $this->folder->connection()->copy($uids, $folder);
+
+            $this->destroy($uids, $expunge);
+        } else {
+            throw new ImapCapabilityException(
+                'Unable to move messages. IMAP server does not support MOVE or UIDPLUS capabilities'
+            );
+        }
 
         return count($uids);
     }
@@ -514,14 +526,9 @@ class MessageQuery implements MessageQueryInterface
         if ($charset !== null) {
             $capabilities = $this->folder->mailbox()->capabilities();
 
-            // Dual-version servers remain in rev1 mode until rev2 is enabled.
-            // https://www.rfc-editor.org/rfc/rfc9051#appendix-A
-            $rev2 = $capabilities->enabled('IMAP4REV2')
-                || ($capabilities->has('IMAP4REV2') && ! $capabilities->has('IMAP4REV1'));
-
             // UTF-8 sessions prohibit an explicit SEARCH charset.
             // https://www.rfc-editor.org/rfc/rfc6855#section-3
-            if ($capabilities->enabled('UTF8=ACCEPT') || $rev2) {
+            if ($capabilities->enabled('UTF8=ACCEPT') || $capabilities->usesImap4Rev2()) {
                 $charset = null;
             }
         }

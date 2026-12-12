@@ -31,6 +31,7 @@ use DirectoryTree\ImapEngine\Selection\Result as SelectionResult;
 use DirectoryTree\ImapEngine\Store\ModifierInterface as StoreModifierInterface;
 use DirectoryTree\ImapEngine\StoreResult;
 use DirectoryTree\ImapEngine\Support\SequenceSet;
+use DirectoryTree\ImapEngine\TransferResult;
 use DirectoryTree\ImapEngine\Vanished;
 use Exception;
 use Generator;
@@ -516,27 +517,32 @@ class ImapConnection implements ConnectionInterface
     /**
      * {@inheritDoc}
      */
-    public function copy(array|int|string $set, string $folder, ImapIdentifier $identifier = ImapIdentifier::Uid): TaggedResponse
+    public function copy(array|int|string $set, string $folder, ImapIdentifier $identifier = ImapIdentifier::Uid): TransferResult
     {
-        $this->send($identifier === ImapIdentifier::Uid ? 'UID COPY' : 'COPY', [
-            SequenceSet::format($set),
-            CommandArgument::literal($folder),
-        ], $tag);
-
-        return $this->assertTaggedResponse($tag);
+        return $this->copyOrMove('COPY', $set, $folder, $identifier);
     }
 
     /**
      * {@inheritDoc}
      */
-    public function move(array|int|string $set, string $folder, ImapIdentifier $identifier = ImapIdentifier::Uid): TaggedResponse
+    public function move(array|int|string $set, string $folder, ImapIdentifier $identifier = ImapIdentifier::Uid): TransferResult
     {
-        $this->send($identifier === ImapIdentifier::Uid ? 'UID MOVE' : 'MOVE', [
+        return $this->copyOrMove('MOVE', $set, $folder, $identifier);
+    }
+
+    /**
+     * COPY and MOVE share the same arguments and COPYUID response code.
+     */
+    protected function copyOrMove(string $command, array|int|string $set, string $folder, ImapIdentifier $identifier): TransferResult
+    {
+        $this->send($identifier === ImapIdentifier::Uid ? "UID $command" : $command, [
             SequenceSet::format($set),
             CommandArgument::literal($folder),
         ], $tag);
 
-        return $this->assertTaggedResponse($tag);
+        $response = $this->assertTaggedResponse($tag);
+
+        return new TransferResult($response, $this->result->responses());
     }
 
     /**

@@ -6,7 +6,6 @@ use BackedEnum;
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
 use DirectoryTree\ImapEngine\Connection\Responses\Data\ListData;
-use DirectoryTree\ImapEngine\Connection\Responses\MessageResponseParser;
 use DirectoryTree\ImapEngine\Exceptions\ImapCapabilityException;
 use DirectoryTree\ImapEngine\Support\BodyPartDecoder;
 use DirectoryTree\ImapEngine\Support\Enum;
@@ -218,9 +217,7 @@ class Message implements Arrayable, JsonSerializable, MessageInterface
             );
         }
 
-        $response = $this->folder->connection()->copy($this->uid(), $folder);
-
-        return MessageResponseParser::getUidFromCopy($response);
+        return $this->folder->connection()->copy($this->uid(), $folder)->uid();
     }
 
     /**
@@ -234,9 +231,7 @@ class Message implements Arrayable, JsonSerializable, MessageInterface
 
         switch (true) {
             case $mailbox->capabilities()->supports('MOVE'):
-                $response = $this->folder->connection()->move($this->uid(), $folder);
-
-                return MessageResponseParser::getUidFromCopy($response);
+                return $this->folder->connection()->move($this->uid(), $folder)->uid();
 
             case $mailbox->capabilities()->supports('UIDPLUS'):
                 $uid = $this->copy($folder);

@@ -5,6 +5,26 @@ namespace DirectoryTree\ImapEngine;
 readonly class Capabilities
 {
     /**
+     * The capabilities fully incorporated into IMAP4rev2.
+     *
+     * @see https://www.rfc-editor.org/rfc/rfc9051#appendix-E
+     */
+    protected const IMAP4REV2_CAPABILITIES = [
+        'ENABLE',
+        'ESEARCH',
+        'IDLE',
+        'LIST-STATUS',
+        'LITERAL-',
+        'MOVE',
+        'NAMESPACE',
+        'SASL-IR',
+        'SEARCHRES',
+        'STATUS=SIZE',
+        'UIDPLUS',
+        'UNSELECT',
+    ];
+
+    /**
      * The mailbox capabilities.
      *
      * @var array<string, Capability>
@@ -46,7 +66,7 @@ readonly class Capabilities
     }
 
     /**
-     * Get all supported capabilities.
+     * Get the names of all advertised capabilities.
      */
     public function all(): array
     {
@@ -54,7 +74,7 @@ readonly class Capabilities
     }
 
     /**
-     * Determine if the exact capability exists.
+     * Determine if the server advertised the exact capability.
      */
     public function has(string $capability): bool
     {
@@ -66,15 +86,36 @@ readonly class Capabilities
      */
     public function supports(string $capability): bool
     {
-        return (bool) $this->find($capability);
+        return (bool) $this->find($capability)
+            || $this->supportsImplicitly($capability);
     }
 
     /**
-     * Determine if the capability is enabled.
+     * Dual-version servers remain in rev1 mode until rev2 is enabled.
+     *
+     * @see https://www.rfc-editor.org/rfc/rfc9051#appendix-A
+     */
+    public function usesImap4Rev2(): bool
+    {
+        return $this->enabled('IMAP4REV2')
+            || ($this->has('IMAP4REV2') && ! $this->has('IMAP4REV1'));
+    }
+
+    /**
+     * Determine if the capability was explicitly enabled.
      */
     public function enabled(string $capability): bool
     {
         return ($this->items[strtoupper($capability)] ?? null)?->enabled() ?? false;
+    }
+
+    /**
+     * Determine if the active IMAP version includes the capability.
+     */
+    protected function supportsImplicitly(string $capability): bool
+    {
+        return $this->usesImap4Rev2()
+            && in_array(strtoupper($capability), static::IMAP4REV2_CAPABILITIES, true);
     }
 
     /**

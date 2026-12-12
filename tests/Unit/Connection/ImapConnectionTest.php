@@ -851,14 +851,15 @@ test('copy messages', function () {
 
     $stream->feed([
         '* OK Welcome to IMAP',
-        'TAG1 OK UID COPY completed',
+        'TAG1 OK [COPYUID 777 1:3 42:44] UID COPY completed',
     ]);
 
     $connection = new ImapConnection($stream);
     $connection->connect('imap.example.com');
 
-    $connection->copy('1:3', 'Archive');
+    $result = $connection->copy('1:3', 'Archive');
 
+    expect($result->uid())->toBeNull();
     $stream->assertWritten('TAG1 UID COPY 1:3 "Archive"');
 });
 
@@ -876,6 +877,39 @@ test('move messages', function () {
     $connection->move([1, 2, 3], 'Archive');
 
     $stream->assertWritten('TAG1 UID MOVE 1:3 "Archive"');
+});
+
+test('move retains the tagged completion and raw responses for that command', function () {
+    $connection = ImapConnection::fake([
+        '* OK Welcome',
+        '* OK [COPYUID 777 7 42] Moved UIDs',
+        '* 3 EXPUNGE',
+        'TAG1 OK MOVE completed',
+        'TAG2 OK MOVE completed',
+    ]);
+    $connection->connect('imap.example.com');
+
+    $first = $connection->move(7, 'Archive');
+    $second = $connection->move(8, 'Archive');
+
+    expect($first->uid())->toBe(42);
+    expect($first->responses())->toHaveCount(3);
+    expect($first->response())->toBe($first->responses()->last());
+    expect((string) $first->response())->toBe('TAG1 OK MOVE completed');
+    expect($second->uid())->toBeNull();
+    $connection->disconnect();
+});
+
+test('move requires successful completion even after receiving a destination UID', function () {
+    $connection = ImapConnection::fake([
+        '* OK Welcome',
+        '* OK [COPYUID 777 7 42] Moved UIDs',
+        'TAG1 NO MOVE failed',
+    ]);
+    $connection->connect('imap.example.com');
+
+    expect(fn () => $connection->move(7, 'Archive'))->toThrow(ImapCommandException::class);
+    $connection->disconnect();
 });
 
 test('store flags', function () {

@@ -35,6 +35,28 @@ test('it determines supported capabilities', function () {
     expect($capabilities->has('START'))->toBeFalse();
 });
 
+test('rev2 supports built-in capabilities without advertising or enabling them separately', function (string $name) {
+    $capabilities = Capabilities::from(Capability::make('IMAP4rev2'));
+
+    expect($capabilities->supports($name))->toBeTrue();
+    expect($capabilities->has($name))->toBeFalse();
+    expect($capabilities->enabled($name))->toBeFalse();
+    expect($capabilities->all())->toBe(['IMAP4REV2']);
+})->with([
+    'ENABLE', 'ESEARCH', 'IDLE', 'LIST-STATUS', 'LITERAL-', 'move',
+    'NAMESPACE', 'SASL-IR', 'SEARCHRES', 'STATUS=SIZE', 'UIDPLUS', 'UNSELECT',
+]);
+
+test('rev2 requires partially incorporated extensions to be advertised separately', function (string $name) {
+    $capabilities = Capabilities::from(Capability::make('IMAP4rev2'));
+
+    expect($capabilities->supports($name))->toBeFalse();
+
+    $capabilities = Capabilities::from(Capability::make('IMAP4rev2'), Capability::make($name));
+
+    expect($capabilities->supports($name))->toBeTrue();
+})->with(['BINARY', 'LIST-EXTENDED', 'SPECIAL-USE']);
+
 test('it determines enabled capabilities', function () {
     $capabilities = Capabilities::from(
         Capability::make('QRESYNC'),

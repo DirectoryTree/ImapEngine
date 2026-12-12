@@ -407,21 +407,17 @@ test('move', function () {
         $targetFolderName = uniqid()
     );
 
+    $targetFolder->messages()->append("Subject: Already here\r\n\r\nExisting message");
+
     $newUid = $message->move($targetFolderName);
 
-    $targetMessages = $targetFolder->messages()
-        ->with(MessageData::headers()->peek(), MessageData::text()->peek())
-        ->get();
-
+    expect($newUid)->toBeInt();
     expect($folder->messages()->count())->toBe(0);
-    expect($targetMessages->count())->toBe(1);
+    expect($targetFolder->messages()->count())->toBe(2);
 
-    /** @var Message $movedMessage */
-    $movedMessage = $targetMessages->first();
-
-    if (! is_null($newUid)) {
-        expect($newUid)->toBe($movedMessage->uid());
-    }
+    $movedMessage = $targetFolder->messages()
+        ->with(MessageData::headers()->peek(), MessageData::text()->peek())
+        ->findOrFail($newUid);
 
     expect($movedMessage->from()->email())->toBe('foo@email.com');
     expect($movedMessage->text())->toBe('move test');

@@ -238,6 +238,7 @@ interface MessageQueryInterface
 
     /**
      * Move all messages matching the current query to the given folder.
+     * The expunge option only applies when falling back to copy and delete.
      *
      * @return int The number of messages affected.
      */

@@ -38,6 +38,41 @@ test('it moves message using MOVE when capable and returns the new UID', functio
     expect($newUid)->toBe(42);
 });
 
+test('move reads the destination UID sent before the expunge', function () {
+    $connection = ImapConnection::fake([
+        '* OK Welcome', 'TAG1 OK Logged in',
+        '* CAPABILITY IMAP4rev1 MOVE UIDPLUS', 'TAG2 OK CAPABILITY completed',
+        'TAG3 OK SELECT completed',
+        '* OK [ALERT] Mailbox almost full',
+        '* Ok [CopyUid 777 7 42] Moved UIDs',
+        '* 3 EXPUNGE',
+        'TAG4 OK MOVE completed',
+    ]);
+    $mailbox = Mailbox::make();
+    $mailbox->connect($connection);
+    $message = new Message(new Folder($mailbox, 'INBOX'), new FetchedMessageData(['UID' => 7]));
+
+    expect($message->move('Archive'))->toBe(42);
+    $connection->stream()->assertWritten('TAG4 UID MOVE 7 "Archive"');
+    $connection->disconnect();
+});
+
+test('move returns null when the server omits COPYUID', function () {
+    $connection = ImapConnection::fake([
+        '* OK Welcome', 'TAG1 OK Logged in',
+        '* CAPABILITY IMAP4rev1 MOVE', 'TAG2 OK CAPABILITY completed',
+        'TAG3 OK SELECT completed',
+        '* 3 EXPUNGE',
+        'TAG4 OK [X-OTHER 777 7 42] MOVE completed',
+    ]);
+    $mailbox = Mailbox::make();
+    $mailbox->connect($connection);
+    $message = new Message(new Folder($mailbox, 'INBOX'), new FetchedMessageData(['UID' => 7]));
+
+    expect($message->move('Archive'))->toBeNull();
+    $connection->disconnect();
+});
+
 test('it copies and then deletes message using UIDPLUS when incapable of MOVE and returns the new UID', function () {
     $mailbox = Mailbox::make([
         'username' => 'foo',
