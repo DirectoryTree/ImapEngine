@@ -134,6 +134,17 @@ test('merging partial updates preserves omitted attributes without mutating the 
     expect($original->has('MODSEQ'))->toBeFalse();
 });
 
+test('it compares message content using only the headers and text body', function () {
+    $data = new FetchedMessageData([
+        'BODY[HEADER]' => 'Subject: Weekly report',
+        'BODY[TEXT]' => 'Meeting at noon',
+    ]);
+
+    expect($data->hasSameContentAs($data->merge(['FLAGS' => ['\\Seen']])))->toBeTrue();
+    expect($data->hasSameContentAs($data->merge(['BODY[HEADER]' => 'Subject: Update'])))->toBeFalse();
+    expect($data->hasSameContentAs($data->merge(['BODY[TEXT]' => ''])))->toBeFalse();
+});
+
 test('message conversion and serialization retain all fetched attributes', function () {
     $stream = new FakeStream;
     $stream->open();

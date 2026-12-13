@@ -153,6 +153,15 @@ class FetchedMessageData implements Arrayable
     }
 
     /**
+     * Determine if the message headers and text body are identical.
+     */
+    public function hasSameContentAs(self $other): bool
+    {
+        return $this->head() === $other->head()
+            && $this->body() === $other->body();
+    }
+
+    /**
      * Get the message size in bytes.
      */
     public function size(): ?int

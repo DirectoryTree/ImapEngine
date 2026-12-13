@@ -240,6 +240,23 @@ test('get with fetches', function (callable $callback) {
     fn (MessageQuery $query) => $query->with(MessageData::size()),
 ]);
 
+test('fetching headers after reading the body restores the subject and decodes the text', function () {
+    $folder = folder();
+    $folder->messages()->append(
+        "Subject: Weekly report\r\n".
+        "Content-Type: text/plain; charset=UTF-8\r\n".
+        "Content-Transfer-Encoding: base64\r\n\r\n".
+        base64_encode('Meeting at noon')
+    );
+
+    $message = $folder->messages()->with(MessageData::text()->peek())->firstOrFail();
+
+    $message->text();
+
+    expect($message->subject(fetch: true))->toBe('Weekly report');
+    expect($message->text())->toBe('Meeting at noon');
+});
+
 test('get with size', function () {
     $folder = folder();
 

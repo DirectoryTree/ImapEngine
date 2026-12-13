@@ -187,7 +187,7 @@ class Message implements Arrayable, JsonSerializable, MessageInterface
         foreach ($result->messages() as $data) {
             $receivedFlags = $receivedFlags || $data->has('FLAGS');
 
-            $this->data = $this->data->merge($data);
+            $this->mergeData($data);
         }
 
         if ($expunge) {
@@ -195,12 +195,12 @@ class Message implements Arrayable, JsonSerializable, MessageInterface
         }
 
         if (! $receivedFlags) {
-            $this->data = $this->data->merge([
-                'FLAGS' => match ($operation) {
-                    '+' => array_unique(array_merge($this->flags(), [$flag])),
-                    '-' => array_diff($this->flags(), [$flag]),
-                },
-            ]);
+            $flags = match ($operation) {
+                '+' => array_unique(array_merge($this->flags(), [$flag])),
+                '-' => array_diff($this->flags(), [$flag]),
+            };
+
+            $this->mergeData(new FetchedMessageData(['FLAGS' => $flags]));
         }
     }
 
@@ -486,7 +486,7 @@ class Message implements Arrayable, JsonSerializable, MessageInterface
         }
 
         if ($length === null) {
-            $this->data = $this->data->merge($data);
+            $this->mergeData($data);
         }
 
         return $data->get($key);
@@ -544,6 +544,20 @@ class Message implements Arrayable, JsonSerializable, MessageInterface
     }
 
     /**
+     * Merge message data and discard the parsed message if its contents changed.
+     */
+    protected function mergeData(FetchedMessageData $data): void
+    {
+        $merged = $this->data->merge($data);
+
+        if ($this->message && ! $this->data->hasSameContentAs($merged)) {
+            $this->message = null;
+        }
+
+        $this->data = $merged;
+    }
+
+    /**
      * Fetch the headers from the server.
      */
     protected function fetchHead(): ?string
@@ -554,7 +568,7 @@ class Message implements Arrayable, JsonSerializable, MessageInterface
             return null;
         }
 
-        $this->data = $this->data->merge($data);
+        $this->mergeData($data);
 
         return $data->get('BODY[HEADER]');
     }
@@ -570,7 +584,7 @@ class Message implements Arrayable, JsonSerializable, MessageInterface
             return null;
         }
 
-        $this->data = $this->data->merge($data);
+        $this->mergeData($data);
 
         return $data->bodyStructure();
     }

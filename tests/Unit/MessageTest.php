@@ -223,12 +223,15 @@ test('it retains data returned while updating a message flag', function () {
         'UID' => 1,
         'FLAGS' => [],
         'MODSEQ' => [43],
+        'BODY[HEADER]' => 'Subject: Weekly report',
     ]));
 
+    $parsed = $message->parse();
     $message->markFlagged();
 
     expect($message->flags())->toBe(['\\Seen', '\\Flagged']);
     expect($message->modSequence())->toBe(44);
+    expect($message->parse())->toBe($parsed);
 });
 
 test('it can determine if two messages are the same', function () {
@@ -744,6 +747,52 @@ test('it fetches attachments without a content disposition from body structure',
     expect($attachments[0]->filename())->toBe('document.pdf');
     expect($attachments[0]->contentType())->toBe('application/pdf');
     expect($attachments[0]->contentDisposition())->toBeNull();
+});
+
+test('fetching the full text after reading the headers updates the parsed message', function () {
+    $connection = ImapConnection::fake([
+        '* OK Welcome', 'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
+        '* 1 FETCH (UID 7 BODY[TEXT] "Meeting at noon")',
+        'TAG3 OK FETCH completed',
+    ]);
+    $mailbox = Mailbox::make();
+    $mailbox->connect($connection);
+    $message = new Message(new Folder($mailbox, 'INBOX'), new FetchedMessageData([
+        'UID' => 7,
+        'BODY[HEADER]' => 'Subject: Weekly report',
+    ]));
+
+    expect($message->subject())->toBe('Weekly report');
+    expect($message->bodyPart('TEXT'))->toBe('Meeting at noon');
+    expect($message->text())->toBe('Meeting at noon');
+    expect($message->subject())->toBe('Weekly report');
+    $connection->disconnect();
+});
+
+test('partial and identical body fetches reuse the parsed message', function () {
+    $connection = ImapConnection::fake([
+        '* OK Welcome', 'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
+        '* 1 FETCH (UID 7 BODY[TEXT]<0> "Meet")',
+        'TAG3 OK FETCH completed',
+        '* 1 FETCH (UID 7 BODY[TEXT] "Meeting at noon")',
+        'TAG4 OK FETCH completed',
+    ]);
+    $mailbox = Mailbox::make();
+    $mailbox->connect($connection);
+    $message = new Message(new Folder($mailbox, 'INBOX'), new FetchedMessageData([
+        'UID' => 7,
+        'BODY[HEADER]' => 'Subject: Weekly report',
+        'BODY[TEXT]' => 'Meeting at noon',
+    ]));
+    $parsed = $message->parse();
+
+    expect($message->bodyPart('TEXT', length: 4))->toBe('Meet');
+    expect($message->parse())->toBe($parsed);
+    expect($message->bodyPart('TEXT', peek: false))->toBe('Meeting at noon');
+    expect($message->parse())->toBe($parsed);
+    $connection->disconnect();
 });
 
 test('it fetches headers from server', function () {
