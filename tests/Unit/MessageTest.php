@@ -114,9 +114,11 @@ test('it only expunges the deleted message', function () {
     $stream->feed([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
-        'TAG2 OK SELECT completed',
-        'TAG3 OK STORE completed',
-        'TAG4 OK UID EXPUNGE completed',
+        '* CAPABILITY IMAP4rev1 UIDPLUS',
+        'TAG2 OK CAPABILITY completed',
+        'TAG3 OK SELECT completed',
+        'TAG4 OK STORE completed',
+        'TAG5 OK UID EXPUNGE completed',
     ]);
 
     $connection = new ImapConnection($stream);
@@ -134,9 +136,25 @@ test('it only expunges the deleted message', function () {
 
     $message->delete(expunge: true);
 
-    $stream->assertWritten('TAG2 SELECT "INBOX"');
-    $stream->assertWritten('TAG3 UID STORE 42 +FLAGS.SILENT (\Deleted)');
-    $stream->assertWritten('TAG4 UID EXPUNGE 42');
+    $stream->assertWritten('TAG3 SELECT "INBOX"');
+    $stream->assertWritten('TAG4 UID STORE 42 +FLAGS.SILENT (\Deleted)');
+    $stream->assertWritten('TAG5 UID EXPUNGE 42');
+});
+
+test('deleting with expunge leaves the message untouched when UIDPLUS is unavailable', function () {
+    $connection = ImapConnection::fake([
+        '* OK Welcome', 'TAG1 OK Logged in',
+        '* CAPABILITY IMAP4rev1', 'TAG2 OK CAPABILITY completed',
+    ]);
+    $mailbox = new Mailbox;
+    $mailbox->connect($connection);
+    $message = new Message(new Folder($mailbox, 'INBOX'), new FetchedMessageData(['UID' => 42]));
+
+    expect(fn () => $message->delete(expunge: true))->toThrow(ImapCapabilityException::class, 'UIDPLUS');
+    expect($message->isDeleted())->toBeFalse();
+    $connection->stream()->assertNotWritten('STORE');
+    $connection->stream()->assertNotWritten('EXPUNGE');
+    $connection->disconnect();
 });
 
 test('it throws exception when server does not support MOVE or UIDPLUS capabilities', function () {

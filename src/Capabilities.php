@@ -2,6 +2,8 @@
 
 namespace DirectoryTree\ImapEngine;
 
+use DirectoryTree\ImapEngine\Exceptions\ImapCapabilityException;
+
 readonly class Capabilities
 {
     /**
@@ -88,6 +90,18 @@ readonly class Capabilities
     {
         return (bool) $this->find($capability)
             || $this->supportsImplicitly($capability);
+    }
+
+    /**
+     * Ensure the server supports the required capability.
+     *
+     * @throws ImapCapabilityException
+     */
+    public function require(string $capability): void
+    {
+        if (! $this->supports($capability)) {
+            throw new ImapCapabilityException("The IMAP server does not support the [$capability] capability.");
+        }
     }
 
     /**

@@ -178,6 +178,10 @@ class Message implements Arrayable, JsonSerializable, MessageInterface
      */
     public function flag(BackedEnum|string $flag, string $operation, bool $expunge = false): void
     {
+        if ($expunge) {
+            $this->folder->mailbox()->capabilities()->require('UIDPLUS');
+        }
+
         $flag = Enum::value($flag);
 
         $result = $this->folder->connection()->store($this->uid(), $flag, mode: $operation);

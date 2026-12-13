@@ -286,13 +286,7 @@ class MessageQuery implements MessageQueryInterface
      */
     public function destroy(array|int $uids, bool $expunge = false): void
     {
-        $uids = (array) $uids;
-
-        $this->folder->connection()->store($uids, [ImapFlag::Deleted->value], mode: '+');
-
-        if ($expunge) {
-            $this->folder->expunge($uids);
-        }
+        $this->flagUids((array) $uids, ImapFlag::Deleted, '+', $expunge);
     }
 
     /**
@@ -306,11 +300,7 @@ class MessageQuery implements MessageQueryInterface
             return 0;
         }
 
-        $this->folder->connection()->store($uids, (array) Enum::values($flag), mode: $operation);
-
-        if ($expunge) {
-            $this->folder->expunge($uids);
-        }
+        $this->flagUids($uids, $flag, $operation, $expunge);
 
         return count($uids);
     }
@@ -397,6 +387,22 @@ class MessageQuery implements MessageQueryInterface
         $this->folder->connection()->copy($uids, $folder);
 
         return count($uids);
+    }
+
+    /**
+     * Update the given messages and optionally expunge only those UIDs.
+     */
+    protected function flagUids(array $uids, BackedEnum|string $flag, string $operation, bool $expunge): void
+    {
+        if ($expunge) {
+            $this->folder->mailbox()->capabilities()->require('UIDPLUS');
+        }
+
+        $this->folder->connection()->store($uids, Enum::value($flag), mode: $operation);
+
+        if ($expunge) {
+            $this->folder->expunge($uids);
+        }
     }
 
     /**

@@ -476,16 +476,18 @@ test('destroy with multiple messages', function () {
     $stream->assertWritten('TAG3 UID STORE 1:3 +FLAGS.SILENT (\Deleted)');
 });
 
-test('destroy with expunge only expunges the given messages', function () {
+test('destroy with expunge only expunges the given messages', function (string $capabilities) {
     $stream = new FakeStream;
     $stream->open();
 
     $stream->feed([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
-        'TAG2 OK SELECT completed',
-        'TAG3 OK UID STORE completed',
-        'TAG4 OK UID EXPUNGE completed',
+        "* CAPABILITY $capabilities",
+        'TAG2 OK CAPABILITY completed',
+        'TAG3 OK SELECT completed',
+        'TAG4 OK UID STORE completed',
+        'TAG5 OK UID EXPUNGE completed',
     ]);
 
     $mailbox = Mailbox::make();
@@ -494,8 +496,26 @@ test('destroy with expunge only expunges the given messages', function () {
 
     query($mailbox)->destroy([1, 2, 3], expunge: true);
 
-    $stream->assertWritten('TAG3 UID STORE 1:3 +FLAGS.SILENT (\Deleted)');
-    $stream->assertWritten('TAG4 UID EXPUNGE 1:3');
+    $stream->assertWritten('TAG4 UID STORE 1:3 +FLAGS.SILENT (\Deleted)');
+    $stream->assertWritten('TAG5 UID EXPUNGE 1:3');
+})->with(['IMAP4rev1 UIDPLUS', 'IMAP4rev2']);
+
+test('destroy with expunge leaves the requested UIDs untouched when UIDPLUS is unavailable', function () {
+    $connection = ImapConnection::fake([
+        '* OK Welcome', 'TAG1 OK Logged in',
+        '* CAPABILITY IMAP4rev1 IMAP4rev2 ENABLE', 'TAG2 OK CAPABILITY completed',
+        'TAG3 OK SELECT completed',
+        'TAG4 OK STORE completed',
+        'TAG5 BAD Unknown UID EXPUNGE command',
+    ]);
+    $mailbox = new Mailbox;
+    $mailbox->connect($connection);
+    $mailbox->capabilities();
+
+    expect(fn () => query($mailbox)->destroy([2, 7], expunge: true))->toThrow(ImapCapabilityException::class, 'UIDPLUS');
+    $connection->stream()->assertNotWritten('STORE');
+    $connection->stream()->assertNotWritten('EXPUNGE');
+    $connection->disconnect();
 });
 
 test('destroy stops before storing flags if the original folder cannot be reselected', function () {
@@ -503,7 +523,8 @@ test('destroy stops before storing flags if the original folder cannot be resele
         '* OK Welcome', 'TAG1 OK Logged in',
         'TAG2 OK SELECT completed',
         'TAG3 OK SELECT completed',
-        'TAG4 NO Folder no longer exists',
+        '* CAPABILITY IMAP4rev1 UIDPLUS', 'TAG4 OK CAPABILITY completed',
+        'TAG5 NO Folder no longer exists',
     ]);
     $mailbox = new Mailbox;
     $mailbox->connect($connection);
@@ -515,7 +536,7 @@ test('destroy stops before storing flags if the original folder cannot be resele
 
     expect(fn () => $query->destroy(42, expunge: true))->toThrow(ImapCommandException::class);
 
-    $connection->stream()->assertWritten('TAG4 SELECT "Archive"');
+    $connection->stream()->assertWritten('TAG5 SELECT "Archive"');
     $connection->stream()->assertNotWritten('STORE');
     $connection->stream()->assertNotWritten('EXPUNGE');
 });
@@ -736,7 +757,7 @@ test('flag removes flag from all matching messages', function () {
     $stream->assertWritten('TAG4 UID STORE 4:5 -FLAGS.SILENT (\Flagged)');
 });
 
-test('flag returns zero when no messages match', function () {
+test('flag returns zero when no messages match', function (bool $expunge) {
     $stream = new FakeStream;
     $stream->open();
 
@@ -751,10 +772,13 @@ test('flag returns zero when no messages match', function () {
     $mailbox = Mailbox::make();
     $mailbox->connect(new ImapConnection($stream));
 
-    $count = query($mailbox)->flag(ImapFlag::Seen, '+');
+    $count = query($mailbox)->flag(ImapFlag::Seen, '+', $expunge);
 
     expect($count)->toBe(0);
-});
+    $stream->assertNotWritten('CAPABILITY');
+    $stream->assertNotWritten('STORE');
+    $stream->assertNotWritten('EXPUNGE');
+})->with([false, true]);
 
 test('markRead marks all matching messages as read', function () {
     $stream = new FakeStream;
@@ -1013,7 +1037,7 @@ test('delete marks all matching messages as deleted', function () {
     $stream->assertWritten('TAG4 UID STORE 1:3 +FLAGS.SILENT (\Deleted)');
 });
 
-test('delete with expunge also expunges folder', function () {
+test('delete with expunge only expunges matching messages', function () {
     $stream = new FakeStream;
     $stream->open();
 
@@ -1023,8 +1047,10 @@ test('delete with expunge also expunges folder', function () {
         'TAG2 OK SELECT completed',
         '* SEARCH 1 2',
         'TAG3 OK SEARCH completed',
-        'TAG4 OK UID STORE completed',
-        'TAG5 OK UID EXPUNGE completed',
+        '* CAPABILITY IMAP4rev1 UIDPLUS',
+        'TAG4 OK CAPABILITY completed',
+        'TAG5 OK UID STORE completed',
+        'TAG6 OK UID EXPUNGE completed',
     ]);
 
     $mailbox = Mailbox::make();
@@ -1036,8 +1062,24 @@ test('delete with expunge also expunges folder', function () {
     $count = $query->delete(expunge: true);
 
     expect($count)->toBe(2);
-    $stream->assertWritten('TAG4 UID STORE 1:2 +FLAGS.SILENT (\Deleted)');
-    $stream->assertWritten('TAG5 UID EXPUNGE 1:2');
+    $stream->assertWritten('TAG5 UID STORE 1:2 +FLAGS.SILENT (\Deleted)');
+    $stream->assertWritten('TAG6 UID EXPUNGE 1:2');
+});
+
+test('bulk delete with expunge leaves matching messages untouched when UIDPLUS is unavailable', function () {
+    $connection = ImapConnection::fake([
+        '* OK Welcome', 'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
+        '* SEARCH 2 7', 'TAG3 OK SEARCH completed',
+        '* CAPABILITY IMAP4rev1', 'TAG4 OK CAPABILITY completed',
+    ]);
+    $mailbox = new Mailbox;
+    $mailbox->connect($connection);
+
+    expect(fn () => query($mailbox)->delete(expunge: true))->toThrow(ImapCapabilityException::class, 'UIDPLUS');
+    $connection->stream()->assertNotWritten('STORE');
+    $connection->stream()->assertNotWritten('EXPUNGE');
+    $connection->disconnect();
 });
 
 test('native move removes the originals without a separate expunge', function (string $capabilities) {
