@@ -261,7 +261,7 @@ class Mailbox implements MailboxInterface
         return $this->capabilities ??= Capabilities::from(
             ...array_map(
                 fn (Token $token) => Capability::make($token->value),
-                $this->connection()->capability()->tokensAfter(2)
+                $this->connection()->capability()->data()
             )
         );
     }
@@ -305,7 +305,7 @@ class Mailbox implements MailboxInterface
         $items = $current->items();
 
         foreach ($responses->untagged('ENABLED') as $response) {
-            foreach ($response->tokensAfter(2) as $token) {
+            foreach ($response->data() as $token) {
                 $capability = Capability::make($token->value, enabled: true);
 
                 if ($current->has($capability->name())) {
