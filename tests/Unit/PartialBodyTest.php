@@ -13,11 +13,11 @@ use DirectoryTree\ImapEngine\Support\LazyBodyPartStream;
 
 test('partial items preserve response offsets and leave the original unchanged', function (): void {
     $item = MessageData::section('1.2');
-    $partial = $item->partial(12, 64)->peek();
+    $partial = $item->partial(12, 64);
 
     expect($partial->key())->toBe('BODY[1.2]<12>')
         ->and($partial->toImap())->toBe('BODY.PEEK[1.2]<12.64>')
-        ->and($item->toImap())->toBe('BODY[1.2]');
+        ->and($item->toImap())->toBe('BODY.PEEK[1.2]');
 });
 
 test('partial ranges reject invalid bounds', function (int $offset, int $length): void {

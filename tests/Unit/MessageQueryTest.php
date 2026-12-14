@@ -54,7 +54,7 @@ test('existence checks use the current search criteria', function (string $respo
     $mailbox = Mailbox::make();
     $mailbox->connect(new ImapConnection($stream));
 
-    $messages = (new Folder($mailbox, 'INBOX'))->messages()->unseen()->with(MessageData::text()->peek());
+    $messages = (new Folder($mailbox, 'INBOX'))->messages()->unseen()->with(MessageData::text());
 
     expect($messages->exists())->toBe($exists);
     expect($messages->doesntExist())->toBe(! $exists);
@@ -414,7 +414,7 @@ test('the same fetch items can request and read a message preview and size', fun
     $mailbox = new Mailbox;
     $mailbox->connect($connection);
 
-    $preview = MessageData::text()->partial(2, 4)->peek();
+    $preview = MessageData::text()->partial(2, 4);
     $size = MessageData::size();
 
     $message = query($mailbox)->with($preview, $size)->firstOrFail();
@@ -480,7 +480,7 @@ test('fetch items can be replaced', function () {
         ->only(MessageData::headers(), MessageData::text())
         ->get();
 
-    $stream->assertWritten('TAG4 UID FETCH 1 (BODY[HEADER] BODY[TEXT])');
+    $stream->assertWritten('TAG4 UID FETCH 1 (BODY.PEEK[HEADER] BODY.PEEK[TEXT])');
 });
 
 test('destroy', function () {
@@ -1656,7 +1656,7 @@ test('uids returns the requested page in UID order without fetching messages', f
     $mailbox = Mailbox::make();
     $mailbox->connect(new ImapConnection($stream));
 
-    $query = (new Folder($mailbox, 'INBOX'))->messages()->unseen()->with(MessageData::text()->peek())->orderByUid()->limit(2, 2);
+    $query = (new Folder($mailbox, 'INBOX'))->messages()->unseen()->with(MessageData::text())->orderByUid()->limit(2, 2);
 
     expect($query->uids()->all())->toBe([10, 50]);
     $stream->assertWritten('TAG3 UID SEARCH UNSEEN');
@@ -1946,8 +1946,8 @@ test('fetch reads fields in any response order', function (array $order) {
     $message = $query->with(
         MessageData::flags(),
         MessageData::size(),
-        MessageData::headers()->peek(),
-        MessageData::text()->peek(),
+        MessageData::headers(),
+        MessageData::text(),
         MessageData::bodyStructure(),
     )->get()->sole();
 
@@ -2008,8 +2008,8 @@ test('fetch keeps the first occurrence of duplicate fields', function () {
     $message = $query->with(
         MessageData::flags(),
         MessageData::size(),
-        MessageData::headers()->peek(),
-        MessageData::text()->peek(),
+        MessageData::headers(),
+        MessageData::text(),
     )->get()->sole();
 
     expect($message->uid())->toBe(42);
@@ -2038,8 +2038,8 @@ test('fetch does not confuse nested or quoted values with field names', function
 
     $message = $query->with(
         MessageData::size(),
-        MessageData::headers()->peek(),
-        MessageData::text()->peek(),
+        MessageData::headers(),
+        MessageData::text(),
     )->get()->sole();
 
     expect($message->uid())->toBe(42);

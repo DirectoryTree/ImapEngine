@@ -204,7 +204,7 @@ test('queried body sections reach messages and are reused only for peeking', fun
     $mailbox = new Mailbox;
     $mailbox->connect(new ImapConnection($stream));
     $folder = new Folder($mailbox, 'INBOX');
-    $message = $folder->messages()->only(MessageData::section('1.2')->peek())->get()->first();
+    $message = $folder->messages()->only(MessageData::section('1.2'))->get()->first();
 
     expect($message->data()->get('BODY[1.2]'))->toBe('content');
     expect($message->bodyPart('1.2'))->toBe('content');

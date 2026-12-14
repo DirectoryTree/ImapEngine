@@ -1,6 +1,7 @@
 <?php
 
 use DirectoryTree\ImapEngine\MessageData;
+use DirectoryTree\ImapEngine\MessageData\Body;
 use DirectoryTree\ImapEngine\MessageData\FetchItemInterface;
 
 test('it creates fixed message data items', function (FetchItemInterface $item, string $command) {
@@ -13,25 +14,28 @@ test('it creates fixed message data items', function (FetchItemInterface $item, 
     [MessageData::modSequence(), 'MODSEQ'],
 ]);
 
-test('it creates body section data items', function (FetchItemInterface $item, string $command) {
-    expect($item->toImap())->toBe($command);
+test('body sections preserve the seen flag by default', function (Body $item, string $section) {
+    expect($item->toImap())->toBe("BODY.PEEK[$section]")
+        ->and($item->key())->toBe("BODY[$section]");
+})->with([
+    [MessageData::headers(), 'HEADER'],
+    [MessageData::text(), 'TEXT'],
+    [MessageData::section('1.2'), '1.2'],
+]);
+
+test('body sections can mark the message as read when fetched', function (Body $item, string $command) {
+    expect($item->markAsRead()->toImap())->toBe($command);
 })->with([
     [MessageData::headers(), 'BODY[HEADER]'],
     [MessageData::text(), 'BODY[TEXT]'],
     [MessageData::section('1.2'), 'BODY[1.2]'],
 ]);
 
-test('body section data items can be fetched without setting the seen flag', function (FetchItemInterface $item, string $command) {
-    expect($item->peek()->toImap())->toBe($command);
-})->with([
-    [MessageData::headers(), 'BODY.PEEK[HEADER]'],
-    [MessageData::text(), 'BODY.PEEK[TEXT]'],
-    [MessageData::section('1.2'), 'BODY.PEEK[1.2]'],
-]);
+test('marking a message as read preserves the original preview and its response key', function () {
+    $preview = MessageData::text()->partial(2, 4);
+    $read = $preview->markAsRead();
 
-test('peeking does not modify the original body section data item', function () {
-    $headers = MessageData::headers();
-
-    expect($headers->peek())->not->toBe($headers)
-        ->and($headers->toImap())->toBe('BODY[HEADER]');
+    expect($preview->toImap())->toBe('BODY.PEEK[TEXT]<2.4>')
+        ->and($read->toImap())->toBe('BODY[TEXT]<2.4>')
+        ->and($read->key())->toBe($preview->key());
 });

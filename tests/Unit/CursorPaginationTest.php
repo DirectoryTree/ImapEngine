@@ -96,7 +96,7 @@ it('respects filters and content options without modifying the original query', 
     $mailbox = Mailbox::make();
     $mailbox->connect(new ImapConnection($stream));
     $query = (new MessageQuery(new Folder($mailbox, 'INBOX'), new ImapQueryBuilder))
-        ->since('2026-11-01')->with(MessageData::flags(), MessageData::headers()->peek(), MessageData::text()->peek())->limit(7, 3);
+        ->since('2026-11-01')->with(MessageData::flags(), MessageData::headers(), MessageData::text())->limit(7, 3);
     $original = $query->toImap();
 
     $first = $query->cursorPaginate(1);
@@ -215,7 +215,7 @@ it('returns a completed page when no messages match', function () {
     $mailbox = Mailbox::make();
     $mailbox->connect(new ImapConnection($stream));
     $query = new MessageQuery(new Folder($mailbox, 'INBOX'), new ImapQueryBuilder);
-    $page = $query->with(MessageData::text()->peek())->cursorPaginate();
+    $page = $query->with(MessageData::text())->cursorPaginate();
 
     expect($page->items())->toBeEmpty()
         ->and($page->hasMorePages())->toBeFalse();

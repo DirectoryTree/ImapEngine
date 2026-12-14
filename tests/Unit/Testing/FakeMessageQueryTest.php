@@ -48,7 +48,7 @@ test('it returns message collection', function () {
 });
 
 test('fake messages expose configured fetch items on queries and synchronization results', function () {
-    $preview = MessageData::text()->partial(2, 4)->peek();
+    $preview = MessageData::text()->partial(2, 4);
     $section = MessageData::section('1.2');
 
     $folder = new FakeFolder('INBOX', messages: new MessageCollection([

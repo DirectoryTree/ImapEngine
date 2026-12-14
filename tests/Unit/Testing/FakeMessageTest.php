@@ -14,7 +14,7 @@ test('it can be created with basic properties', function () {
 });
 
 test('it replaces the configured value for the same fetch item', function () {
-    $preview = MessageData::text()->partial(0, 4)->peek();
+    $preview = MessageData::text()->partial(0, 4);
     $message = (new FakeMessage(7))->with($preview, 'test');
 
     expect($message->data()->get($preview))->toBe('test');

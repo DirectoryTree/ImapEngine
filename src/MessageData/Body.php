@@ -17,6 +17,18 @@ class Body implements FetchItemInterface
     protected ?int $length = null;
 
     /**
+     * Whether fetching this section should mark the message as read.
+     */
+    protected bool $markAsRead = false;
+
+    /**
+     * Constructor.
+     */
+    public function __construct(
+        protected string $section,
+    ) {}
+
+    /**
      * Fetch a byte range of the transfer-encoded section.
      */
     public function partial(int $offset, int $length): static
@@ -31,14 +43,6 @@ class Body implements FetchItemInterface
 
         return $item;
     }
-
-    /**
-     * Constructor.
-     */
-    public function __construct(
-        protected string $section,
-        protected bool $peek = false,
-    ) {}
 
     /**
      * Create a message header data item.
@@ -65,12 +69,12 @@ class Body implements FetchItemInterface
     }
 
     /**
-     * Fetch the message body section without setting the seen flag.
+     * Mark the message as read when fetching this section.
      */
-    public function peek(): static
+    public function markAsRead(): static
     {
         $item = clone $this;
-        $item->peek = true;
+        $item->markAsRead = true;
 
         return $item;
     }
@@ -88,7 +92,7 @@ class Body implements FetchItemInterface
      */
     public function toImap(): string
     {
-        $item = $this->peek ? 'BODY.PEEK' : 'BODY';
+        $item = $this->markAsRead ? 'BODY' : 'BODY.PEEK';
 
         return "{$item}[{$this->section}]".(is_null($this->offset) ? '' : "<{$this->offset}.{$this->length}>");
     }

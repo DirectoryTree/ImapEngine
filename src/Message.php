@@ -475,7 +475,11 @@ class Message implements Arrayable, JsonSerializable, MessageInterface
             return $this->data->get($item);
         }
 
-        $response = $this->folder->connection()->fetch($this->uid(), ($peek ? $item->peek() : $item)->toImap());
+        if (! $peek) {
+            $item = $item->markAsRead();
+        }
+
+        $response = $this->folder->connection()->fetch($this->uid(), $item->toImap());
 
         if (! $data = $response->messages()->first()) {
             return null;

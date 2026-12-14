@@ -6,6 +6,7 @@ use DirectoryTree\ImapEngine\DraftMessage;
 use DirectoryTree\ImapEngine\Folder;
 use DirectoryTree\ImapEngine\Message;
 use DirectoryTree\ImapEngine\MessageData;
+use DirectoryTree\ImapEngine\MessageData\Body;
 use DirectoryTree\ImapEngine\MessageInterface;
 use DirectoryTree\ImapEngine\MessageQuery;
 use Illuminate\Support\ItemNotFoundException;
@@ -29,10 +30,10 @@ test('uid rejects command injection through the public query API', function (int
     $folder = folder();
     $id = $folder->messages()->append(new DraftMessage(from: 'foo@example.com', text: 'Original message'))->uid();
 
-    expect(fn () => $folder->messages()->uid($uid)->with(MessageData::headers()->peek(), MessageData::text()->peek())->get())
+    expect(fn () => $folder->messages()->uid($uid)->with(MessageData::headers(), MessageData::text())->get())
         ->toThrow(InvalidArgumentException::class);
 
-    expect($folder->messages()->uid($id)->with(MessageData::headers()->peek(), MessageData::text()->peek())->firstOrFail()->text())->toBe('Original message');
+    expect($folder->messages()->uid($id)->with(MessageData::headers(), MessageData::text())->firstOrFail()->text())->toBe('Original message');
     expect($folder->messages()->count())->toBe(1);
 })->with([
     ["1\r\nX1 SELECT Secret\r\nX2 NOOP"],
@@ -69,7 +70,7 @@ test('it fetches partial body sections and hydrates partial query data', functio
         "From: foo@example.com\r\nSubject: Partial body\r\nContent-Type: text/plain\r\n\r\nabcdefghij",
     )->uid();
 
-    $preview = MessageData::text()->partial(2, 4)->peek();
+    $preview = MessageData::text()->partial(2, 4);
     $message = $folder->messages()->with($preview)->findOrFail($uid);
 
     expect($message->data()->get($preview))->toBe('cdef')
@@ -236,9 +237,9 @@ test('get with fetches', function (callable $callback) {
     expect($messages->count())->toBe(1);
     expect($messages->first()->uid())->toBe($uid);
 })->with([
-    fn (MessageQuery $query) => $query->with(MessageData::text()->peek()),
+    fn (MessageQuery $query) => $query->with(MessageData::text()),
     fn (MessageQuery $query) => $query->with(MessageData::flags()),
-    fn (MessageQuery $query) => $query->with(MessageData::headers()->peek()),
+    fn (MessageQuery $query) => $query->with(MessageData::headers()),
     fn (MessageQuery $query) => $query->with(MessageData::size()),
 ]);
 
@@ -251,7 +252,7 @@ test('fetching headers after reading the body restores the subject and decodes t
         base64_encode('Meeting at noon')
     );
 
-    $message = $folder->messages()->with(MessageData::text()->peek())->firstOrFail();
+    $message = $folder->messages()->with(MessageData::text())->firstOrFail();
 
     $message->text();
 
@@ -332,9 +333,9 @@ test('append', function () {
 
     $message = $messages
         ->with(
-            MessageData::headers()->peek(),
+            MessageData::headers(),
             MessageData::flags(),
-            MessageData::text()->peek(),
+            MessageData::text(),
         )
         ->find($uid);
 
@@ -389,7 +390,7 @@ test('copy', function () {
         )
     )->uid();
 
-    $message = $messages->with(MessageData::headers()->peek(), MessageData::text()->peek())->find($uid);
+    $message = $messages->with(MessageData::headers(), MessageData::text())->find($uid);
 
     $targetFolder = $folder->mailbox()->folders()->firstOrCreate(
         $targetFolderName = uniqid()
@@ -401,7 +402,7 @@ test('copy', function () {
     expect($newUid)->toBeGreaterThan(0);
 
     $copiedMessage = $targetFolder->messages()
-        ->with(MessageData::text()->peek(), MessageData::headers()->peek())
+        ->with(MessageData::text(), MessageData::headers())
         ->findOrFail($newUid);
 
     expect($copiedMessage->from()->email())->toBe('foo@email.com');
@@ -420,7 +421,7 @@ test('move', function () {
         )
     )->uid();
 
-    $message = $messages->with(MessageData::headers()->peek(), MessageData::text()->peek())->find($uid);
+    $message = $messages->with(MessageData::headers(), MessageData::text())->find($uid);
 
     $targetFolder = $folder->mailbox()->folders()->firstOrCreate(
         $targetFolderName = uniqid()
@@ -435,7 +436,7 @@ test('move', function () {
     expect($targetFolder->messages()->count())->toBe(2);
 
     $movedMessage = $targetFolder->messages()
-        ->with(MessageData::headers()->peek(), MessageData::text()->peek())
+        ->with(MessageData::headers(), MessageData::text())
         ->findOrFail($newUid);
 
     expect($movedMessage->from()->email())->toBe('foo@email.com');
@@ -519,7 +520,7 @@ test('retrieves messages by flag', function (string $flag, string $criteria) {
     ['\\Answered', 'ANSWERED'],
 ]);
 
-test('marks messages as read when fetching', function () {
+test('fetching headers can explicitly mark a message as read', function () {
     $folder = folder();
 
     $uid = $folder->messages()->append(
@@ -530,7 +531,7 @@ test('marks messages as read when fetching', function () {
     )->uid();
 
     $folder->messages()
-        ->with(MessageData::headers())
+        ->with(MessageData::headers()->markAsRead())
         ->get();
 
     $message = $folder->messages()->with(MessageData::flags())->find($uid);
@@ -538,7 +539,7 @@ test('marks messages as read when fetching', function () {
     expect($message->isSeen())->toBeTrue();
 });
 
-test('leaves messages unread when fetching', function () {
+test('fetching a body section leaves unread messages unread by default', function (Body $item) {
     $folder = folder();
 
     $uid = $folder->messages()->append(
@@ -548,14 +549,17 @@ test('leaves messages unread when fetching', function () {
         ),
     )->uid();
 
-    $folder->messages()
-        ->with(MessageData::headers()->peek())
-        ->get();
+    $message = $folder->messages()->with($item)->firstOrFail();
 
-    $message = $folder->messages()->with(MessageData::flags())->find($uid);
+    expect($message->data()->has($item))->toBeTrue();
 
-    expect($message->isSeen())->toBeFalse();
-});
+    expect($folder->messages()->with(MessageData::flags())->findOrFail($uid)->isSeen())->toBeFalse();
+})->with([
+    'headers' => [MessageData::headers()],
+    'text' => [MessageData::text()],
+    'preview' => [MessageData::text()->partial(0, 4)],
+    'numbered section' => [MessageData::section('1')],
+]);
 
 test('querying for unseen messages', function () {
     $folder = folder();
