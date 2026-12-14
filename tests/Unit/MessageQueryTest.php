@@ -416,6 +416,26 @@ test('message id forwards to query builder', function () {
     expect($query->toImap())->toBe('HEADER MESSAGE-ID "unique-message-id@server.example.com"');
 });
 
+test('fetching flags preserves the integer uid in message JSON', function (): void {
+    $connection = ImapConnection::fake([
+        '* OK Welcome', 'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
+        '* SEARCH 7', 'TAG3 OK SEARCH completed',
+        'TAG4 OK NOOP completed',
+        '* SEARCH 7', 'TAG5 OK SEARCH completed',
+        '* 1 FETCH (UID 7 FLAGS ())', 'TAG6 OK FETCH completed',
+    ]);
+    $mailbox = Mailbox::make();
+    $mailbox->connect($connection);
+
+    $query = query($mailbox);
+    $message = $query->firstOrFail();
+    $withFlags = $query->with(MessageData::flags())->firstOrFail();
+
+    expect(json_decode(json_encode($message), true))->toBe(['UID' => 7]);
+    expect(json_decode(json_encode($withFlags), true))->toBe(['UID' => 7, 'FLAGS' => []]);
+});
+
 test('the same fetch items can request and read a message preview and size', function () {
     $connection = ImapConnection::fake([
         '* OK Welcome', 'TAG1 OK Logged in',
@@ -434,7 +454,7 @@ test('the same fetch items can request and read a message preview and size', fun
 
     expect($message->data()->has($preview))->toBeTrue();
     expect($message->data()->get($preview))->toBe('cdef');
-    expect($message->data()->get($size))->toBe('1024');
+    expect($message->data()->get($size))->toBe(1024);
     expect($message->data()->has(MessageData::text()))->toBeFalse();
     expect($message->data()->get(MessageData::text(), 'missing'))->toBe('missing');
 

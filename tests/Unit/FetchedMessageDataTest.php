@@ -51,6 +51,9 @@ test('it preserves standard and extension attributes without dedicated propertie
     expect($data->has('THREADID'))->toBeTrue();
     expect($data->get('THREADID', 'missing'))->toBeNull();
     expect($data->get('UNKNOWN', 'missing'))->toBe('missing');
+    expect($data->get('uid'))->toBe(7);
+    expect($data->get(MessageData::size()))->toBe(0);
+    expect($data->get(MessageData::modSequence()))->toBe([9223372036854775807]);
     expect($data->size())->toBe(0);
     expect($data->modSequence())->toBe(9223372036854775807);
 });
@@ -89,7 +92,7 @@ test('it preserves multiple body sections and partial offsets', function () {
     expect($data->get('BODY[HEADER.FIELDS (SUBJECT FROM)]'))->toBe('headers');
     expect($data->get('BODY[]'))->toBe('raw message');
     expect($data->get('BODY'))->toBe(['TEXT', 'PLAIN']);
-    expect($data->get('BINARY.SIZE[1.2]'))->toBe('100');
+    expect($data->get('BINARY.SIZE[1.2]'))->toBe(100);
 });
 
 test('it preserves binary literal content', function () {
@@ -139,20 +142,36 @@ test('merging partial updates preserves omitted attributes without mutating the 
         ],
         sequenceNumber: 5,
     );
-    $changes = new FetchedMessageData(['FLAGS' => [], 'MODSEQ' => [43], 'THREADID' => null]);
+    $changes = new FetchedMessageData(['FLAGS' => [], 'MODSEQ' => [43], 'THREADID' => null], sequenceNumber: 4);
 
     $merged = $original->merge($changes)->merge(['emailid' => ['M123']]);
 
     expect($merged->uid())->toBe(7);
-    expect($merged->sequenceNumber())->toBe(5);
+    expect($merged->sequenceNumber())->toBe(4);
     expect($merged->flags())->toBe([]);
     expect($merged->body())->toBe('Existing content');
     expect($merged->modSequence())->toBe(43);
     expect($merged->has('THREADID'))->toBeTrue();
     expect($merged->get('THREADID'))->toBeNull();
     expect($merged->get('EMAILID'))->toBe(['M123']);
+    expect($original->sequenceNumber())->toBe(5);
     expect($original->flags())->toBe(['\\Seen']);
     expect($original->has('MODSEQ'))->toBeFalse();
+});
+
+test('merging numeric attributes preserves nulls and custom identifiers', function (): void {
+    $data = new FetchedMessageData(['uid' => '7', 'X-ID' => '00042']);
+
+    $merged = $data->merge(['RFC822.SIZE' => null, 'MODSEQ' => ['43']]);
+
+    expect($data->get('RFC822.SIZE', 'missing'))->toBe('missing');
+    expect($merged->get('RFC822.SIZE', 'missing'))->toBeNull();
+    expect($merged->toArray())->toBe([
+        'UID' => 7,
+        'X-ID' => '00042',
+        'RFC822.SIZE' => null,
+        'MODSEQ' => [43],
+    ]);
 });
 
 test('it compares message content using only the headers and text body', function () {

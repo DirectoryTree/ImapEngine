@@ -61,7 +61,7 @@ class FakeMessage implements MessageInterface
             ...$this->attributes,
             'UID' => $this->uid(),
             'FLAGS' => $this->flags(),
-            'RFC822.SIZE' => (string) $this->size(),
+            'RFC822.SIZE' => $this->size(),
         ];
 
         if (! is_null($this->modSequence)) {

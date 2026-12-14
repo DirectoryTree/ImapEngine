@@ -24,6 +24,10 @@ class FetchedMessageData implements Arrayable
         protected ?int $sequenceNumber = null,
     ) {
         $this->attributes = array_change_key_case($attributes, CASE_UPPER);
+
+        foreach ($this->attributes as $key => $value) {
+            $this->attributes[$key] = $this->castAttribute($key, $value);
+        }
     }
 
     /**
@@ -80,7 +84,7 @@ class FetchedMessageData implements Arrayable
     }
 
     /**
-     * Get an attribute as a PHP value. IMAP numbers retain their string value.
+     * Get an attribute as a PHP value.
      */
     public function get(FetchItemInterface|string $key, mixed $default = null): mixed
     {
@@ -92,29 +96,17 @@ class FetchedMessageData implements Arrayable
     }
 
     /**
-     * Resolve the response key for a fetch item or attribute name.
-     */
-    protected function normalizeKey(FetchItemInterface|string $key): string
-    {
-        return strtoupper($key instanceof FetchItemInterface ? $key->key() : $key);
-    }
-
-    /**
      * Create a copy containing the given attributes, leaving omitted values intact.
      */
     public function merge(array|self $attributes): static
     {
-        return new static(
-            array_replace(
-                $this->attributes,
-                $attributes instanceof self
-                    ? $attributes->attributes
-                    : array_change_key_case($attributes, CASE_UPPER),
-            ),
-            $attributes instanceof self
-                ? $attributes->sequenceNumber ?? $this->sequenceNumber
-                : $this->sequenceNumber,
-        );
+        $data = is_array($attributes) ? new static($attributes) : $attributes;
+
+        $merged = clone $this;
+        $merged->attributes = array_replace($this->attributes, $data->attributes);
+        $merged->sequenceNumber = $data->sequenceNumber ?? $this->sequenceNumber;
+
+        return $merged;
     }
 
     /**
@@ -132,11 +124,7 @@ class FetchedMessageData implements Arrayable
      */
     public function uid(): int
     {
-        if ($this->get('UID') === null) {
-            throw new LogicException('The message UID was not fetched.');
-        }
-
-        return (int) $this->get('UID');
+        return $this->get('UID') ?? throw new LogicException('The message UID was not fetched.');
     }
 
     /**
@@ -177,9 +165,7 @@ class FetchedMessageData implements Arrayable
      */
     public function size(): ?int
     {
-        $size = $this->get('RFC822.SIZE');
-
-        return is_null($size) ? null : (int) $size;
+        return $this->get('RFC822.SIZE');
     }
 
     /**
@@ -197,9 +183,7 @@ class FetchedMessageData implements Arrayable
      */
     public function modSequence(): ?int
     {
-        $sequence = $this->get('MODSEQ')[0] ?? null;
-
-        return is_null($sequence) ? null : (int) $sequence;
+        return $this->get('MODSEQ')[0] ?? null;
     }
 
     /**
@@ -208,6 +192,37 @@ class FetchedMessageData implements Arrayable
     public function toArray(): array
     {
         return array_map($this->value(...), $this->attributes);
+    }
+
+    /**
+     * Create a message for the given folder.
+     */
+    public function toMessage(FolderInterface $folder): Message
+    {
+        $this->uid();
+
+        return new Message($folder, $this);
+    }
+
+    /**
+     * Resolve the response key for a fetch item or attribute name.
+     */
+    protected function normalizeKey(FetchItemInterface|string $key): string
+    {
+        return strtoupper($key instanceof FetchItemInterface ? $key->key() : $key);
+    }
+
+    /**
+     * Cast known numeric attributes while preserving extension values.
+     */
+    protected function castAttribute(string $key, mixed $value): mixed
+    {
+        return match (true) {
+            is_null($value), $value instanceof Nil => null,
+            $key === 'UID', $key === 'RFC822.SIZE', str_starts_with($key, 'BINARY.SIZE[') => (int) $this->value($value),
+            $key === 'MODSEQ' => array_map('intval', $this->value($value)),
+            default => $value,
+        };
     }
 
     /**
@@ -222,15 +237,5 @@ class FetchedMessageData implements Arrayable
             is_array($value) => array_map($this->value(...), $value),
             default => $value,
         };
-    }
-
-    /**
-     * Create a message for the given folder.
-     */
-    public function toMessage(FolderInterface $folder): Message
-    {
-        $this->uid();
-
-        return new Message($folder, $this);
     }
 }

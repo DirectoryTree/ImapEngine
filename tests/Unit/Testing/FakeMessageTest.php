@@ -37,8 +37,10 @@ test('configured fetch items stay in sync with message properties', function () 
 
     expect($message->size())->toBe(42);
     expect($data->size())->toBe(42);
+    expect($data->get(MessageData::size()))->toBe(42);
     expect($message->modSequence())->toBe(43);
     expect($data->modSequence())->toBe(43);
+    expect($data->get(MessageData::modSequence()))->toBe([43]);
     expect($message->bodyStructure())->toBe($structure);
     expect($data->get(MessageData::bodyStructure()))->toBe($structure);
     expect($message->isSeen())->toBeTrue();
