@@ -56,29 +56,9 @@ class MessageSetMatcher
             return true;
         }
 
-        $start = 0;
-        $end = count($this->ranges) - 1;
+        $index = static::lowerBound($this->ranges, $number);
 
-        while ($start <= $end) {
-            $middle = intdiv($start + $end, 2);
-            [$rangeStart, $rangeEnd] = $this->ranges[$middle];
-
-            if ($number < $rangeStart) {
-                $end = $middle - 1;
-
-                continue;
-            }
-
-            if ($number > $rangeEnd) {
-                $start = $middle + 1;
-
-                continue;
-            }
-
-            return true;
-        }
-
-        return false;
+        return isset($this->ranges[$index]) && $this->ranges[$index][0] <= $number;
     }
 
     /**
@@ -90,37 +70,83 @@ class MessageSetMatcher
             return $set;
         }
 
-        $ranges = static::mergeRanges([
-            ...$this->ranges,
-            ...array_map(fn (int $number) => [$number, $number], array_keys($this->numbers)),
-        ]);
         $intersection = [];
 
         foreach (explode(',', $set) as $sequence) {
-            $bounds = array_map('intval', explode(':', $sequence));
-            $start = $bounds[0];
-            $end = $bounds[1] ?? $start;
-            $matches = [];
+            if (! str_contains($sequence, ':')) {
+                $number = (int) $sequence;
 
-            foreach ($ranges as [$lower, $upper]) {
-                if ($lower > max($start, $end)) {
-                    break;
+                if ($this->contains($number)) {
+                    $intersection[] = $number;
                 }
 
-                $lower = max($lower, min($start, $end));
-                $upper = min($upper, max($start, $end));
-
-                if ($lower <= $upper) {
-                    $matches[] = $start <= $end ? [$lower, $upper] : [$upper, $lower];
-                }
+                continue;
             }
 
-            foreach ($start <= $end ? $matches : array_reverse($matches) as [$lower, $upper]) {
+            $ranges ??= $this->combinedRanges();
+
+            [$start, $end] = array_map('intval', explode(':', $sequence, 2));
+            $min = min($start, $end);
+            $max = max($start, $end);
+            $descending = $start > $end;
+
+            $index = static::lowerBound($ranges, $min);
+            $matches = [];
+
+            while (isset($ranges[$index]) && $ranges[$index][0] <= $max) {
+                [$lower, $upper] = $ranges[$index++];
+                $lower = max($lower, $min);
+                $upper = min($upper, $max);
+
+                $matches[] = $descending ? [$upper, $lower] : [$lower, $upper];
+            }
+
+            foreach ($descending ? array_reverse($matches) : $matches as [$lower, $upper]) {
                 $intersection[] = $lower === $upper ? (string) $lower : $lower.':'.$upper;
             }
         }
 
         return implode(',', $intersection);
+    }
+
+    /**
+     * Include individual message numbers in the merged ranges.
+     *
+     * @return array<int, array{0: int, 1: int}>
+     */
+    protected function combinedRanges(): array
+    {
+        if (empty($this->numbers)) {
+            return $this->ranges;
+        }
+
+        return static::mergeRanges([
+            ...$this->ranges,
+            ...array_map(fn (int $number): array => [$number, $number], array_keys($this->numbers)),
+        ]);
+    }
+
+    /**
+     * Find the first range ending at or after the given number.
+     *
+     * @param  array<int, array{0: int, 1: int}>  $ranges
+     */
+    protected static function lowerBound(array $ranges, int $number): int
+    {
+        $start = 0;
+        $end = count($ranges);
+
+        while ($start < $end) {
+            $middle = intdiv($start + $end, 2);
+
+            if ($ranges[$middle][1] < $number) {
+                $start = $middle + 1;
+            } else {
+                $end = $middle;
+            }
+        }
+
+        return $start;
     }
 
     /**
