@@ -2,6 +2,7 @@
 
 namespace DirectoryTree\ImapEngine\Connection;
 
+use DirectoryTree\ImapEngine\Support\Assert;
 use DirectoryTree\ImapEngine\Support\Str;
 use InvalidArgumentException;
 
@@ -72,7 +73,7 @@ class CommandArgument
      */
     public static function atom(string $atom): string
     {
-        if ($atom === '' || preg_match('/[^\x21-\x7E]/', $atom) || strpbrk($atom, '(){}%*"\\]') !== false) {
+        if (! Assert::isAtom($atom)) {
             throw new InvalidArgumentException('Invalid IMAP atom.');
         }
 
@@ -97,9 +98,9 @@ class CommandArgument
      */
     public static function flag(string $flag): string
     {
-        return str_starts_with($flag, '\\')
-            ? '\\'.static::atom(substr($flag, 1))
-            : static::atom($flag);
+        Assert::isValidFlag($flag);
+
+        return $flag;
     }
 
     /**

@@ -53,6 +53,19 @@ test('flag rejects command injection through the public message APIs', function 
     expect($folder->messages()->with(MessageData::flags())->findOrFail($id)->flags())->not->toContain('\\Deleted');
 })->with([false, true]);
 
+test('it stores, searches and fetches a keyword containing a closing brace', function (): void {
+    $folder = folder();
+    $uid = $folder->messages()->append("Subject: Keyword\r\n\r\nBody")->uid();
+    $folder->messages()->append("Subject: Unflagged\r\n\r\nBody");
+
+    $folder->messages()->findOrFail($uid)->flag('project}alpha', '+');
+
+    $message = $folder->messages()->keyword('project}alpha')->with(MessageData::flags())->sole();
+
+    expect($message->uid())->toBe($uid);
+    expect($message->flags())->toContain('project}alpha');
+});
+
 test('append rejects injected flags through the public query API', function () {
     $folder = folder();
 

@@ -62,6 +62,8 @@ class Assert
 
     /**
      * Determine if the value is a valid IMAP atom.
+     *
+     * @see https://www.rfc-editor.org/rfc/rfc9051#section-9
      */
     public static function isAtom(string $value): bool
     {

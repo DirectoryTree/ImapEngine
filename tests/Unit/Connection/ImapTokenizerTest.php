@@ -247,22 +247,19 @@ test('tokenizer accepts 8-bit bytes in atoms', function (string $byte) {
     'last 8-bit byte' => ["\xFF"],
 ]);
 
-test('tokenizer throws exception for an unexpected atom delimiter', function (string $delimiter, string $hex) {
+test('tokenizer rejects an unexpected closing angle bracket', function () {
     $stream = new FakeStream;
     $stream->open();
 
-    $stream->feedRaw($delimiter);
+    $stream->feedRaw('>');
 
     $tokenizer = new ImapTokenizer($stream);
 
     expect(fn () => $tokenizer->nextToken())->toThrow(
         ImapParserException::class,
-        "Unexpected byte 0x{$hex} in response at buffer offset 0"
+        'Unexpected byte 0x3E in response at buffer offset 0'
     );
-})->with([
-    'closing curly brace' => ['}', '7D'],
-    'closing angle bracket' => ['>', '3E'],
-]);
+});
 
 test('tokenizer stops filling the buffer when the stream returns an empty string', function () {
     $stream = new class extends FakeStream
@@ -477,6 +474,7 @@ test('tokenizer handles edge cases', function (string $feed, Token ...$expectedT
     ['* 23 EXISTS', new Atom('*'), new Number('23'), new Atom('EXISTS')],
     ['OK (0.002 secs)', new Atom('OK'), new ListOpen('('), new Atom('0.002'), new Atom('secs'), new ListClose(')')],
     ['OK 404NotFound', new Atom('OK'), new Atom('404NotFound')],
+    ['} 123}alpha', new Atom('}'), new Atom('123}alpha')],
     ['A1 OK [UIDNEXT 1000]', new Atom('A1'), new Atom('OK'), new ResponseCodeOpen('['), new Atom('UIDNEXT'), new Number('1000'), new ResponseCodeClose(']')],
 ]);
 

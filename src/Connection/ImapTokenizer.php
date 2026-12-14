@@ -21,9 +21,14 @@ use DirectoryTree\ImapEngine\Exceptions\ImapStreamException;
 class ImapTokenizer
 {
     /**
+     * Response token delimiters. Only readLiteral() treats "}" as a delimiter.
+     */
+    protected const DELIMITERS = ' ()[]{<>';
+
+    /**
      * Atom delimiters, control characters (0x00–0x1F), and DEL (0x7F).
      */
-    protected const ATOM_DELIMITERS = ' ()[]{}<>'
+    protected const ATOM_DELIMITERS = self::DELIMITERS
         ."\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0A\x0B\x0C\x0D\x0E\x0F"
         ."\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1A\x1B\x1C\x1D\x1E\x1F\x7F";
 
@@ -486,32 +491,10 @@ class ImapTokenizer
     }
 
     /**
-     * Determine if the given character is a valid atom character.
-     */
-    protected function isAtomCharacter(string $char): bool
-    {
-        $code = ord($char);
-
-        // Reject control characters and DEL while tolerating the
-        // 8-bit response text returned by some IMAP servers.
-        if ($code < 0x20 || $code === 0x7F) {
-            return false;
-        }
-
-        // Delimiters are not allowed inside ATOMs.
-        return ! $this->isDelimiter($char);
-    }
-
-    /**
      * Determine if the given character is a delimiter for tokenizing responses.
      */
     protected function isDelimiter(string $char): bool
     {
-        // This delimiter list includes additional characters (such as square
-        // brackets, curly braces, and angle brackets) to ensure that tokens
-        // like the response code group brackets are split out. This is fine
-        // for tokenizing responses, even though it’s more restrictive
-        // than the IMAP atom definition in RFC 3501 (section 9).
-        return in_array($char, [' ', '(', ')', '[', ']', '{', '}', '<', '>'], true);
+        return str_contains(static::DELIMITERS, $char);
     }
 }

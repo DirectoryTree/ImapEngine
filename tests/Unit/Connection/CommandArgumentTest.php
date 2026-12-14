@@ -19,11 +19,11 @@ test('charset rejects control characters', function (string $charset) {
 
 test('atom accepts valid IMAP atoms', function (string $atom) {
     expect(CommandArgument::atom($atom))->toBe($atom);
-})->with(['QRESYNC', 'UTF8=ACCEPT', 'X-GOOD-IDEA']);
+})->with(['QRESYNC', 'UTF8=ACCEPT', 'X-GOOD-IDEA', 'project}alpha']);
 
 test('atom rejects invalid IMAP atoms', function (string $atom) {
     expect(fn () => CommandArgument::atom($atom))->toThrow(InvalidArgumentException::class);
-})->with(['', 'BAD CAPABILITY', "BAD\r\nCAPABILITY", 'BAD]CAPABILITY', 'BAD\\CAPABILITY']);
+})->with(['', 'BAD CAPABILITY', "BAD\r\nCAPABILITY", 'BAD]CAPABILITY', 'BAD\\CAPABILITY', 'project{alpha']);
 
 test('mechanism accepts valid SASL mechanism names', function (string $mechanism) {
     expect(CommandArgument::mechanism($mechanism))->toBe($mechanism);
