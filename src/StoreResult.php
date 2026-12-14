@@ -15,12 +15,11 @@ class StoreResult
      * Constructor.
      *
      * @param  Collection<int, FetchedMessageData>  $messages
-     * @param  LazyCollection<int, int>  $modified
      */
     public function __construct(
         protected TaggedResponse $response,
         protected Collection $messages = new Collection,
-        protected LazyCollection $modified = new LazyCollection,
+        protected string $modified = '',
         protected ResponseCollection $responses = new ResponseCollection,
     ) {}
 
@@ -31,9 +30,7 @@ class StoreResult
     {
         $code = $response->code();
 
-        $modified = $code?->name() === 'MODIFIED'
-            ? SequenceSet::parse($code->tokenAt(1)->value)
-            : new LazyCollection;
+        $modified = $code?->name() === 'MODIFIED' ? $code->tokenAt(1)->value : '';
 
         return new static($response, $fetches->messages(), $modified, $responses);
     }
@@ -63,7 +60,7 @@ class StoreResult
      */
     public function modified(): LazyCollection
     {
-        return $this->modified;
+        return SequenceSet::parse($this->modified);
     }
 
     /**

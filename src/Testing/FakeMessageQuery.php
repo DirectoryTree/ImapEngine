@@ -22,6 +22,7 @@ use DirectoryTree\ImapEngine\Pagination\Cursor;
 use DirectoryTree\ImapEngine\Pagination\CursorPaginator;
 use DirectoryTree\ImapEngine\Pagination\LengthAwarePaginator;
 use DirectoryTree\ImapEngine\QueriesMessages;
+use DirectoryTree\ImapEngine\Support\SequenceSet;
 use DirectoryTree\ImapEngine\UidOrder;
 use DirectoryTree\ImapEngine\Vanished;
 use Illuminate\Support\Collection;
@@ -119,7 +120,7 @@ class FakeMessageQuery implements MessageQueryInterface
         return new FetchResult(
             $messages,
             new VanishedCollection($vanishedUids
-                ? [new Vanished(new LazyCollection($vanishedUids), earlier: true)]
+                ? [new Vanished(SequenceSet::format($vanishedUids), earlier: true)]
                 : []),
         );
     }

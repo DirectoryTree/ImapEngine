@@ -107,6 +107,10 @@ class SequenceSet
      */
     public static function parse(string $set): LazyCollection
     {
+        if ($set === '') {
+            return new LazyCollection;
+        }
+
         return new LazyCollection(function () use ($set) {
             foreach (explode(',', $set) as $sequence) {
                 if (! str_contains($sequence, ':')) {

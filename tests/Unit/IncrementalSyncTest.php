@@ -5,6 +5,7 @@ use DirectoryTree\ImapEngine\Connection\Streams\FakeStream;
 use DirectoryTree\ImapEngine\Exceptions\ImapCapabilityException;
 use DirectoryTree\ImapEngine\Fetch\ChangedSince;
 use DirectoryTree\ImapEngine\Folder;
+use DirectoryTree\ImapEngine\Idle\Events\FolderSelected;
 use DirectoryTree\ImapEngine\Mailbox;
 use DirectoryTree\ImapEngine\Selection\CondStore;
 use DirectoryTree\ImapEngine\Selection\QuickResync;
@@ -95,6 +96,25 @@ test('quick resync selection includes the saved checkpoint', function () {
     $stream->assertWritten('TAG1 SELECT "INBOX" (QRESYNC (777 42 1:3,7))');
     expect($result->changes()->messages()[0]->uid())->toBe(3);
     expect($result->changes()->vanishedUids()->all())->toBe([2]);
+});
+
+test('folder selection events preserve large vanished ranges through serialization', function () {
+    $connection = ImapConnection::fake([
+        '* OK Welcome',
+        '* VANISHED (EARLIER) 2:4294967295',
+        'TAG1 OK SELECT completed',
+    ]);
+    $connection->connect('imap.example.com');
+
+    $event = new FolderSelected('INBOX', $connection->select('INBOX', new QuickResync(777, 42)));
+    $connection->disconnect();
+
+    $restored = unserialize(serialize($event));
+    $changes = $restored->selection()->changes();
+
+    expect($changes->vanished()->sole()->earlier())->toBeTrue();
+    expect($changes->vanishedUids()->take(3)->all())->toBe([2, 3, 4]);
+    expect($changes->vanished()->forMessageSet('4294967295')->sole()->uids()->all())->toBe([4294967295]);
 });
 
 test('selection ignores response names in status text', function () {
@@ -492,10 +512,13 @@ test('large vanished ranges can be consumed without expanding the entire respons
     $connection->connect('imap.example.com');
 
     $result = $connection->fetch('1:*', 'FLAGS', modifiers: new ChangedSince(1, true));
+    $connection->disconnect();
 
     expect($result->vanished()[0]->uids()->take(3)->all())->toBe([1, 2, 3]);
-    expect($result->vanished()[0]->uids()->take(3)->all())->toBe([1, 2, 3]);
-    $connection->disconnect();
+
+    $restored = unserialize(serialize($result));
+
+    expect($restored->vanished()[0]->uids()->take(3)->all())->toBe([1, 2, 3]);
 });
 
 test('large modified ranges do not expand when checking a rejected store', function () {
@@ -506,8 +529,12 @@ test('large modified ranges do not expand when checking a rejected store', funct
     $connection->connect('imap.example.com');
 
     $result = $connection->store('1:*', '\\Seen', modifiers: new UnchangedSince(1));
+    $connection->disconnect();
 
     expect($result->response()->successful())->toBeFalse();
     expect($result->modified()->take(3)->all())->toBe([1, 2, 3]);
-    $connection->disconnect();
+
+    $restored = unserialize(serialize($result));
+
+    expect($restored->modified()->take(3)->all())->toBe([1, 2, 3]);
 });

@@ -13,17 +13,10 @@ use Illuminate\Support\LazyCollection;
 class Vanished
 {
     /**
-     * The compact server sequence set, retained for filtering before expansion.
-     */
-    protected ?string $sequenceSet = null;
-
-    /**
      * Constructor.
-     *
-     * @param  LazyCollection<int, int>  $uids
      */
     public function __construct(
-        protected LazyCollection $uids,
+        protected string $uids,
         protected bool $earlier = false,
     ) {}
 
@@ -37,10 +30,7 @@ class Vanished
             && strtoupper((string) ($data->values()[0] ?? '')) === 'EARLIER';
         $sequenceSet = $response->tokenAt($earlier ? 3 : 2);
 
-        $vanished = new static(SequenceSet::parse($sequenceSet->value), $earlier);
-        $vanished->sequenceSet = $sequenceSet->value;
-
-        return $vanished;
+        return new static($sequenceSet->value, $earlier);
     }
 
     /**
@@ -60,15 +50,7 @@ class Vanished
      */
     public function forMessageSet(MessageSetMatcher $matcher): static
     {
-        if ($this->sequenceSet === null) {
-            return new static($this->uids->filter($matcher->contains(...))->values(), $this->earlier);
-        }
-
-        $set = $matcher->intersect($this->sequenceSet);
-        $vanished = new static($set === '' ? new LazyCollection : SequenceSet::parse($set), $this->earlier);
-        $vanished->sequenceSet = $set;
-
-        return $vanished;
+        return new static($matcher->intersect($this->uids), $this->earlier);
     }
 
     /**
@@ -78,7 +60,7 @@ class Vanished
      */
     public function uids(): LazyCollection
     {
-        return $this->uids;
+        return SequenceSet::parse($this->uids);
     }
 
     /**

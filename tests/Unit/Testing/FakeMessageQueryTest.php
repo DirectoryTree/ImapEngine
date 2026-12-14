@@ -469,6 +469,10 @@ test('fake synchronization returns messages that vanished after the checkpoint',
     expect($laterChanges->vanishedUids()->all())->toBe([6]);
     expect($withoutVanished->vanishedUids()->all())->toBe([]);
     expect($folder->messages()->get()->map(fn (FakeMessage $message) => $message->uid())->all())->toBe([7]);
+
+    $filtered = $changes->vanished()->forMessageSet('6');
+
+    expect(unserialize(serialize($filtered))->sole()->uids()->all())->toBe([6]);
 });
 
 test('fake synchronization returns only the configured fetch items', function () {
