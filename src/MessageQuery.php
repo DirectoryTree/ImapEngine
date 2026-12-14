@@ -516,12 +516,10 @@ class MessageQuery implements MessageQueryInterface
      */
     protected function search(): Collection
     {
-        // If the query is empty, default to fetching all.
-        if ($this->query->isEmpty()) {
-            $this->query->all();
-        }
+        $compiled = $this->compile();
 
-        $compiled = $this->query->compile();
+        $criteria = $compiled->criteria();
+
         $mailbox = $this->folder->mailbox();
 
         $charset = match (true) {
@@ -531,10 +529,7 @@ class MessageQuery implements MessageQueryInterface
             default => $compiled->charset,
         };
 
-        $response = $this->folder->connection(refresh: true)->search(
-            [$compiled->criteria()],
-            charset: $charset
-        );
+        $response = $this->folder->connection(refresh: true)->search($criteria, $charset);
 
         return SearchResponseParser::identifiers($response);
     }
@@ -546,11 +541,9 @@ class MessageQuery implements MessageQueryInterface
     {
         $this->folder->mailbox()->capabilities()->require('SORT');
 
-        if ($this->query->isEmpty()) {
-            $this->query->all();
-        }
+        $criteria = $this->compile()->criteria();
 
-        $response = $this->folder->connection(refresh: true)->sort($sort, $this->query->toTokens());
+        $response = $this->folder->connection(refresh: true)->sort($sort, $criteria);
 
         return SearchResponseParser::identifiers($response);
     }

@@ -98,7 +98,7 @@ test('header names reject injected commands before writing', function () {
     expect(function () use ($connection) {
         $query = (new ImapQueryBuilder)->header("Subject\r\nX1 NOOP", 'test');
 
-        $connection->search($query->compile()->toSearchTokens());
+        $connection->search($query->compile()->criteria());
     })->toThrow(InvalidArgumentException::class);
 
     $stream->assertNotWritten('TAG1');

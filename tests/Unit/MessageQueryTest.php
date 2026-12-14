@@ -294,6 +294,14 @@ test('passthru', function () {
     expect($nested->isOr())->toBeTrue();
 });
 
+test('compiling an unfiltered query defaults to ALL without changing its filters', function () {
+    $query = query();
+
+    expect($query->compile()->parts)->toBe(['ALL']);
+    expect($query->isEmpty())->toBeTrue();
+    expect($query->orWhere('unseen')->compile()->parts)->toBe(['UNSEEN']);
+});
+
 test('search and sort use custom query compilation', function () {
     $stream = new FakeStream;
     $stream->open();
@@ -380,10 +388,15 @@ test('search and sort preserve literals in custom query compilation', function (
     $stream->assertWritten("line {3}\r\nend) UNSEEN\r\n");
 });
 
-test('forwards compiled search tokens from the query builder', function () {
+test('the compiled search keeps the charset separate from the criteria', function () {
     $query = new MessageQuery(new Folder(new Mailbox, 'INBOX'), new ImapQueryBuilder);
 
-    expect($query->subject('café')->toTokens()[0]->parts)->toBe([
+    $compiled = $query->subject('café')->compile();
+    $criteria = $compiled->criteria();
+
+    expect($compiled->charset)->toBe('UTF-8');
+    expect($criteria)->toHaveCount(1);
+    expect($criteria[0]->parts)->toBe([
         'SUBJECT ', ['{5}', 'café'],
     ]);
 });
@@ -1002,7 +1015,7 @@ test('unmarkFlagged unflags all matching messages', function () {
     $stream->assertWritten('TAG4 UID STORE 10 -FLAGS.SILENT (\Flagged)');
 });
 
-test('an unconstrained search defaults to all messages', function () {
+test('an unconstrained search defaults to all messages without modifying the query', function () {
     $stream = new FakeStream;
     $stream->open();
     $stream->feed([
@@ -1016,7 +1029,10 @@ test('an unconstrained search defaults to all messages', function () {
     $mailbox = Mailbox::make();
     $mailbox->connect(new ImapConnection($stream));
 
-    expect(query($mailbox)->count())->toBe(2);
+    $query = query($mailbox);
+
+    expect($query->count())->toBe(2);
+    expect($query->isEmpty())->toBeTrue();
 
     $stream->assertWritten("TAG3 UID SEARCH ALL\r\n");
 });
@@ -1292,6 +1308,7 @@ test('cloned queries can change filters and sorting independently on the same co
     $unseen = (clone $base)->sortBy('size')->unseen();
 
     expect($base->uids()->all())->toBe([1, 2]);
+    expect($base->isEmpty())->toBeTrue();
     expect($unseen->uids()->all())->toBe([2]);
 
     $connection->stream()->assertWritten('TAG4 UID SORT (DATE) UTF-8 ALL');

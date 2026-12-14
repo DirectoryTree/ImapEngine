@@ -388,19 +388,11 @@ class ImapQueryBuilder
      */
     public function toImap(): string
     {
-        $criteria = new ImapCommandArgument($this->compile()->parts);
+        $compiled = $this->compile();
 
-        return ltrim((string) new ImapCommand('', '', [$criteria]), ' ');
-    }
-
-    /**
-     * Get the criteria as command tokens without a charset clause.
-     *
-     * @return list<ImapCommandArgument>
-     */
-    public function toTokens(): array
-    {
-        return [$this->compile()->criteria()];
+        return $compiled->parts
+            ? ltrim((string) new ImapCommand('', '', $compiled->criteria()), ' ')
+            : '';
     }
 
     /**

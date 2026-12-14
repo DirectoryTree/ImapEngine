@@ -561,6 +561,20 @@ test('fetching a body section leaves unread messages unread by default', functio
     'numbered section' => [MessageData::section('1')],
 ]);
 
+test('an OR filter added after an unfiltered query only returns matching messages', function (bool $sorted) {
+    $folder = folder();
+    $seen = $folder->messages()->append("Subject: Read\r\n\r\nBody", ['\\Seen'])->uid();
+    $unseen = $folder->messages()->append("Subject: Unread\r\n\r\nBody")->uid();
+
+    $query = $sorted ? $folder->messages()->sortBy('subject') : $folder->messages();
+
+    expect($query->uids()->all())->toEqualCanonicalizing([$seen, $unseen]);
+    expect($query->orWhere('unseen')->uids()->all())->toBe([$unseen]);
+})->with([
+    'SEARCH' => [false],
+    'SORT' => [true],
+]);
+
 test('querying for unseen messages', function () {
     $folder = folder();
 

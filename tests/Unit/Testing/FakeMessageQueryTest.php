@@ -26,10 +26,12 @@ test('it can be created with basic properties', function () {
     expect($query)->toBeInstanceOf(FakeMessageQuery::class);
 });
 
-test('it forwards compiled search tokens from the query builder', function () {
+test('fake queries compile all messages by default and preserve subsequent filters', function () {
     $query = new FakeMessageQuery(new FakeFolder('INBOX'));
 
-    expect($query->subject('café')->toTokens()[0]->parts)->toBe([
+    expect($query->compile()->parts)->toBe(['ALL']);
+    expect($query->isEmpty())->toBeTrue();
+    expect($query->subject('café')->compile()->parts)->toBe([
         'SUBJECT ', ['{5}', 'café'],
     ]);
 });

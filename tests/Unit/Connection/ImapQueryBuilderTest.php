@@ -293,7 +293,7 @@ test('compiles international search values as byte-counted literals', function (
 
     $builder->subject($value);
 
-    expect($builder->toTokens()[0]->parts)->toBe(['SUBJECT ', ['{'.strlen($value).'}', $value]]);
+    expect($builder->compile()->parts)->toBe(['SUBJECT ', ['{'.strlen($value).'}', $value]]);
 })->with(['café', '日本語', 'Привет', 'مرحبا', 'Hello 🌍', 'café "quoted" \\ path']);
 
 test('preserves literals inside nested boolean expressions', function () {
@@ -303,7 +303,7 @@ test('preserves literals inside nested boolean expressions', function () {
         $query->body('日本語')->whereNot('TEXT', 'مرحبا');
     });
 
-    $lines = (new ImapCommand('TAG1', 'UID SEARCH', $builder->toTokens()))->compile();
+    $lines = (new ImapCommand('TAG1', 'UID SEARCH', $builder->compile()->criteria()))->compile();
 
     expect(array_map(fn (ImapCommandLine $line) => $line->value, $lines))->toBe([
         'TAG1 UID SEARCH OR (SUBJECT {5}',
@@ -416,7 +416,7 @@ test('preserves UTF-8 values in the rendered query', function () {
 test('rejects control characters in international search values', function () {
     $builder = new ImapQueryBuilder;
 
-    $builder->subject("café\0")->toTokens();
+    $builder->subject("café\0")->compile();
 })->throws(InvalidArgumentException::class);
 
 test('compiles UID condition without quotes', function () {

@@ -5,6 +5,7 @@ namespace DirectoryTree\ImapEngine;
 use BackedEnum;
 use DateTimeInterface;
 use DirectoryTree\ImapEngine\Collections\MessageCollection;
+use DirectoryTree\ImapEngine\Connection\CompiledSearch;
 use DirectoryTree\ImapEngine\Connection\ImapQueryBuilder;
 use DirectoryTree\ImapEngine\Enums\ImapIdentifier;
 use DirectoryTree\ImapEngine\Enums\ImapSortKey;
@@ -24,6 +25,11 @@ use Illuminate\Support\MultipleItemsFoundException;
  */
 interface MessageQueryInterface
 {
+    /**
+     * Compile the search criteria, defaulting to ALL when no filters are set.
+     */
+    public function compile(): CompiledSearch;
+
     /**
      * Set the limit and page for the current query.
      */

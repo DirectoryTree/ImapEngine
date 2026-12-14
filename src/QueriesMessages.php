@@ -2,6 +2,7 @@
 
 namespace DirectoryTree\ImapEngine;
 
+use DirectoryTree\ImapEngine\Connection\CompiledSearch;
 use DirectoryTree\ImapEngine\Connection\ImapQueryBuilder;
 use DirectoryTree\ImapEngine\Enums\ImapSortKey;
 use DirectoryTree\ImapEngine\Enums\SortDirection;
@@ -45,7 +46,7 @@ trait QueriesMessages
     /**
      * The methods that should be returned from query builder.
      */
-    protected array $passthru = ['toimap', 'totokens', 'compile', 'getwheres', 'isempty'];
+    protected array $passthru = ['toimap', 'getwheres', 'isempty'];
 
     /**
      * Keep the cloned query's filters and ordering independent.
@@ -68,6 +69,18 @@ trait QueriesMessages
         $this->forwardCallTo($this->query, $method, $parameters);
 
         return $this;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function compile(): CompiledSearch
+    {
+        $query = $this->query->isEmpty()
+            ? (clone $this->query)->all()
+            : $this->query;
+
+        return $query->compile();
     }
 
     /**
