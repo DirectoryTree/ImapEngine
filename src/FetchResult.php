@@ -64,10 +64,7 @@ class FetchResult
      */
     public function vanishedUids(): LazyCollection
     {
-        return $this->vanished->lazy()
-            ->flatMap(fn (Vanished $vanished) => $vanished->uids())
-            ->unique()
-            ->values();
+        return $this->vanished->uids();
     }
 
     /**
