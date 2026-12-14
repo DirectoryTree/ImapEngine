@@ -12,18 +12,18 @@ readonly class Capabilities
      * @see https://www.rfc-editor.org/rfc/rfc9051#appendix-E
      */
     protected const IMAP4REV2_CAPABILITIES = [
+        'IDLE',
+        'MOVE',
         'ENABLE',
         'ESEARCH',
-        'IDLE',
-        'LIST-STATUS',
-        'LITERAL-',
-        'MOVE',
-        'NAMESPACE',
         'SASL-IR',
-        'SEARCHRES',
-        'STATUS=SIZE',
         'UIDPLUS',
+        'LITERAL-',
         'UNSELECT',
+        'NAMESPACE',
+        'SEARCHRES',
+        'LIST-STATUS',
+        'STATUS=SIZE',
     ];
 
     /**
