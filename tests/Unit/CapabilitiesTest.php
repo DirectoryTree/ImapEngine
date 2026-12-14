@@ -57,6 +57,14 @@ test('rev2 requires partially incorporated extensions to be advertised separatel
     expect($capabilities->supports($name))->toBeTrue();
 })->with(['BINARY', 'LIST-EXTENDED', 'SPECIAL-USE']);
 
+test('qresync implies condstore support without advertising or enabling it separately', function (): void {
+    $capabilities = Capabilities::from(Capability::make('QRESYNC'));
+
+    expect($capabilities->supports('condstore'))->toBeTrue();
+    expect($capabilities->has('CONDSTORE'))->toBeFalse();
+    expect($capabilities->enabled('CONDSTORE'))->toBeFalse();
+});
+
 test('it determines enabled capabilities', function () {
     $capabilities = Capabilities::from(
         Capability::make('QRESYNC'),

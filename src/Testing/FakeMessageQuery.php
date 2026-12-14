@@ -11,7 +11,6 @@ use DirectoryTree\ImapEngine\Connection\ImapQueryBuilder;
 use DirectoryTree\ImapEngine\Enums\ImapIdentifier;
 use DirectoryTree\ImapEngine\Enums\ImapSortKey;
 use DirectoryTree\ImapEngine\Enums\SortDirection;
-use DirectoryTree\ImapEngine\Exceptions\ImapCapabilityException;
 use DirectoryTree\ImapEngine\FetchedMessageData;
 use DirectoryTree\ImapEngine\FetchResult;
 use DirectoryTree\ImapEngine\MessageData;
@@ -87,24 +86,7 @@ class FakeMessageQuery implements MessageQueryInterface
             throw new InvalidArgumentException('Invalid IMAP modification sequence.');
         }
 
-        $capability = $vanished ? 'QRESYNC' : 'CONDSTORE';
-
-        $mailbox = $this->folder->mailbox();
-
-        $supported = $mailbox->capabilities()->supports($capability)
-            || ($capability === 'CONDSTORE' && $mailbox->capabilities()->supports('QRESYNC'));
-
-        if (! $supported) {
-            throw new ImapCapabilityException(
-                "Unable to fetch message changes. IMAP server does not support $capability capability."
-            );
-        }
-
-        if ($vanished && ! $mailbox->capabilities()->enabled('QRESYNC')) {
-            throw new ImapCapabilityException(
-                'Enable QRESYNC before selecting a folder to request vanished messages.'
-            );
-        }
+        $this->assertCanFetchChanges($vanished);
 
         $messages = $this->messages()->toBase()
             ->filter(fn (FakeMessage $message) => in_array($message->uid(), $uids, true))

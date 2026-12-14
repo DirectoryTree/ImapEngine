@@ -381,6 +381,31 @@ test('a saved query reselects its folder and fetches changes without searching f
     expect($changes->messages()[0]->uid())->toBe(7);
 });
 
+test('qresync alone allows condstore selection and fetching changes without enabling qresync', function (): void {
+    $connection = ImapConnection::fake([
+        '* OK Ready',
+        'TAG1 OK Logged in',
+        '* CAPABILITY IMAP4rev1 ENABLE QRESYNC',
+        'TAG2 OK CAPABILITY completed',
+        '* OK [HIGHESTMODSEQ 42] Highest',
+        'TAG3 OK SELECT completed',
+        'TAG4 OK NOOP completed',
+        '* 1 FETCH (UID 7 FLAGS (\\Seen) MODSEQ (43))',
+        'TAG5 OK FETCH completed',
+    ]);
+    $mailbox = Mailbox::make();
+    $mailbox->connect($connection);
+    $folder = new Folder($mailbox, 'INBOX');
+
+    $checkpoint = $folder->select(options: new CondStore);
+    $changes = $folder->messages()->changesSince($checkpoint->highestModSequence(), 7);
+
+    expect($changes->messages()->sole()->uid())->toBe(7);
+    $connection->stream()->assertWritten('TAG3 SELECT "INBOX" (CONDSTORE)');
+    $connection->stream()->assertWritten('TAG5 UID FETCH 7 (FLAGS) (CHANGEDSINCE 42)');
+    $connection->stream()->assertNotWritten('ENABLE QRESYNC');
+});
+
 test('vanished synchronization requires qresync to be enabled before selection', function () {
     $stream = new FakeStream;
     $stream->feed([

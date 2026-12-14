@@ -176,6 +176,7 @@ test('it rejects selection options for unsupported capabilities', function () {
         'The IMAP server does not support the [CONDSTORE] capability.',
     );
 
+    expect(fn () => $folder->examine(new CondStore))->toThrow(ImapCapabilityException::class);
     expect($mailbox->selected($folder))->toBeFalse();
 });
 
@@ -247,7 +248,7 @@ test('fake examine validates and enables selection options', function () {
     expect($folder->examine(new QuickResync(1, 42))->changes()->messages())->toBeEmpty();
     expect($mailbox->capabilities()->enabled('QRESYNC'))->toBeTrue();
     expect($mailbox->selected($folder))->toBeFalse();
-    expect(fn () => $folder->examine(new CondStore))->toThrow(ImapCapabilityException::class);
+    expect($folder->examine(new CondStore)->changes()->messages())->toBeEmpty();
     expect($folder->expunge()->sequenceNumbers())->toBeEmpty();
     expect($folder->expunge()->vanishedUids()->all())->toBe([]);
 });

@@ -124,12 +124,20 @@ readonly class Capabilities
     }
 
     /**
-     * Determine if the active IMAP version includes the capability.
+     * Determine if the IMAP version or another extension implies support.
+     *
+     * @see https://www.rfc-editor.org/rfc/rfc7162#section-3.2.2
      */
     protected function supportsImplicitly(string $capability): bool
     {
+        $capability = strtoupper($capability);
+
+        if ($capability === 'CONDSTORE') {
+            return $this->has('QRESYNC');
+        }
+
         return $this->usesImap4Rev2()
-            && in_array(strtoupper($capability), static::IMAP4REV2_CAPABILITIES, true);
+            && in_array($capability, static::IMAP4REV2_CAPABILITIES, true);
     }
 
     /**

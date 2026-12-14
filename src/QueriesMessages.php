@@ -6,6 +6,7 @@ use DirectoryTree\ImapEngine\Connection\CompiledSearch;
 use DirectoryTree\ImapEngine\Connection\ImapQueryBuilder;
 use DirectoryTree\ImapEngine\Enums\ImapSortKey;
 use DirectoryTree\ImapEngine\Enums\SortDirection;
+use DirectoryTree\ImapEngine\Exceptions\ImapCapabilityException;
 use DirectoryTree\ImapEngine\MessageData\FetchItemInterface;
 use DirectoryTree\ImapEngine\Support\Enum;
 use DirectoryTree\ImapEngine\Support\ForwardsCalls;
@@ -232,5 +233,21 @@ trait QueriesMessages
     public function sole(): MessageInterface
     {
         return $this->lazy(2)->sole();
+    }
+
+    /**
+     * Assert that the server can return the requested message changes.
+     */
+    protected function assertCanFetchChanges(bool $vanished): void
+    {
+        $capabilities = $this->folder->mailbox()->capabilities();
+
+        $capabilities->require($vanished ? 'QRESYNC' : 'CONDSTORE');
+
+        if ($vanished && ! $capabilities->enabled('QRESYNC')) {
+            throw new ImapCapabilityException(
+                'Enable QRESYNC before selecting a folder to request vanished messages.'
+            );
+        }
     }
 }
