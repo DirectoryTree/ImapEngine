@@ -1,6 +1,8 @@
 <?php
 
+use DirectoryTree\ImapEngine\BodyStructureCollection;
 use DirectoryTree\ImapEngine\Enums\ImapFlag;
+use DirectoryTree\ImapEngine\MessageData;
 use DirectoryTree\ImapEngine\Testing\FakeMessage;
 
 test('it can be created with basic properties', function () {
@@ -9,6 +11,41 @@ test('it can be created with basic properties', function () {
     expect($message)->toBeInstanceOf(FakeMessage::class);
     expect($message->uid())->toBe(1);
     expect((string) $message)->toBe('Test message content');
+});
+
+test('it replaces the configured value for the same fetch item', function () {
+    $preview = MessageData::text()->partial(0, 4)->peek();
+    $message = (new FakeMessage(7))->with($preview, 'test');
+
+    expect($message->data()->get($preview))->toBe('test');
+
+    $message->with($preview, null);
+
+    expect($message->data()->has($preview))->toBeTrue();
+    expect($message->data()->get($preview, 'missing'))->toBeNull();
+});
+
+test('configured fetch items stay in sync with message properties', function () {
+    $structure = new BodyStructureCollection;
+    $message = (new FakeMessage(7, size: 12))
+        ->with(MessageData::size(), 42)
+        ->with(MessageData::modSequence(), 43)
+        ->with(MessageData::bodyStructure(), $structure)
+        ->with(MessageData::flags(), ['\\Seen']);
+
+    $data = $message->data();
+
+    expect($message->size())->toBe(42);
+    expect($data->size())->toBe(42);
+    expect($message->modSequence())->toBe(43);
+    expect($data->modSequence())->toBe(43);
+    expect($message->bodyStructure())->toBe($structure);
+    expect($data->get(MessageData::bodyStructure()))->toBe($structure);
+    expect($message->isSeen())->toBeTrue();
+
+    $message->markUnread();
+
+    expect($message->data()->get(MessageData::flags()))->toBe([]);
 });
 
 test('it returns uid correctly', function () {

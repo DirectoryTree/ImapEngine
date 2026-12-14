@@ -403,6 +403,32 @@ test('message id forwards to query builder', function () {
     expect($query->toImap())->toBe('HEADER MESSAGE-ID "unique-message-id@server.example.com"');
 });
 
+test('the same fetch items can request and read a message preview and size', function () {
+    $connection = ImapConnection::fake([
+        '* OK Welcome', 'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
+        '* SEARCH 7', 'TAG3 OK SEARCH completed',
+        '* 1 FETCH (UID 7 BODY[TEXT]<2> "cdef" RFC822.SIZE 1024)',
+        'TAG4 OK FETCH completed',
+    ]);
+    $mailbox = new Mailbox;
+    $mailbox->connect($connection);
+
+    $preview = MessageData::text()->partial(2, 4)->peek();
+    $size = MessageData::size();
+
+    $message = query($mailbox)->with($preview, $size)->firstOrFail();
+
+    expect($message->data()->has($preview))->toBeTrue();
+    expect($message->data()->get($preview))->toBe('cdef');
+    expect($message->data()->get($size))->toBe('1024');
+    expect($message->data()->has(MessageData::text()))->toBeFalse();
+    expect($message->data()->get(MessageData::text(), 'missing'))->toBe('missing');
+
+    $connection->stream()->assertWritten('TAG4 UID FETCH 7 (BODY.PEEK[TEXT]<2.4> RFC822.SIZE)');
+    $connection->disconnect();
+});
+
 test('fetch items can be added and removed', function () {
     $stream = new FakeStream;
     $stream->open();

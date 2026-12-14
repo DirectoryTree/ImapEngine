@@ -47,6 +47,29 @@ test('it returns message collection', function () {
     expect($collection)->toHaveCount(2);
 });
 
+test('fake messages expose configured fetch items on queries and synchronization results', function () {
+    $preview = MessageData::text()->partial(2, 4)->peek();
+    $section = MessageData::section('1.2');
+
+    $folder = new FakeFolder('INBOX', messages: new MessageCollection([
+        (new FakeMessage(7, modSequence: 43))
+            ->with($preview, 'cdef')
+            ->with($section, null),
+    ]));
+    FakeMailbox::make(folders: [$folder], capabilities: ['CONDSTORE']);
+
+    $query = $folder->messages()->with($preview, $section, MessageData::bodyStructure());
+    $message = $query->firstOrFail();
+    $changes = $query->changesSince(42, 7)->messages()->sole();
+
+    foreach ([$message->data(), $changes] as $data) {
+        expect($data->get($preview))->toBe('cdef');
+        expect($data->has($section))->toBeTrue();
+        expect($data->get($section, 'missing'))->toBeNull();
+        expect($data->has(MessageData::bodyStructure()))->toBeFalse();
+    }
+});
+
 test('it returns UIDs in the requested order and page', function () {
     $folder = new FakeFolder('INBOX', messages: new MessageCollection([
         new FakeMessage(2),

@@ -19,6 +19,14 @@ class FileMessage implements MessageInterface
     /**
      * {@inheritDoc}
      */
+    public function data(): FetchedMessageData
+    {
+        throw new BadMethodCallException('FileMessage does not support fetched message data');
+    }
+
+    /**
+     * {@inheritDoc}
+     */
     public function uid(): int
     {
         throw new BadMethodCallException('FileMessage does not support a UID');

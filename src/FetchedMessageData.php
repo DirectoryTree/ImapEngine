@@ -10,6 +10,7 @@ use DirectoryTree\ImapEngine\Connection\Tokens\EmailAddress;
 use DirectoryTree\ImapEngine\Connection\Tokens\Nil;
 use DirectoryTree\ImapEngine\Connection\Tokens\Token;
 use DirectoryTree\ImapEngine\Exceptions\RuntimeException;
+use DirectoryTree\ImapEngine\MessageData\FetchItemInterface;
 use Illuminate\Contracts\Support\Arrayable;
 use LogicException;
 
@@ -73,19 +74,29 @@ class FetchedMessageData implements Arrayable
     /**
      * Determine if an attribute was returned, including an explicit NIL value.
      */
-    public function has(string $key): bool
+    public function has(FetchItemInterface|string $key): bool
     {
-        return array_key_exists(strtoupper($key), $this->attributes);
+        return array_key_exists($this->normalizeKey($key), $this->attributes);
     }
 
     /**
      * Get an attribute as a PHP value. IMAP numbers retain their string value.
      */
-    public function get(string $key, mixed $default = null): mixed
+    public function get(FetchItemInterface|string $key, mixed $default = null): mixed
     {
-        return $this->has($key)
-            ? $this->value($this->attributes[strtoupper($key)])
+        $key = $this->normalizeKey($key);
+
+        return array_key_exists($key, $this->attributes)
+            ? $this->value($this->attributes[$key])
             : $default;
+    }
+
+    /**
+     * Resolve the response key for a fetch item or attribute name.
+     */
+    protected function normalizeKey(FetchItemInterface|string $key): string
+    {
+        return strtoupper($key instanceof FetchItemInterface ? $key->key() : $key);
     }
 
     /**

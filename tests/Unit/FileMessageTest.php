@@ -11,6 +11,12 @@ test('it throws an exception if the message is empty', function () {
     $message->parse();
 })->throws(RuntimeException::class);
 
+test('it throws an exception when accessing fetched message data', function () {
+    $message = new FileMessage('test');
+
+    $message->data();
+})->throws(BadMethodCallException::class, 'FileMessage does not support fetched message data');
+
 test('it throws exception when uid is called', function () {
     $message = new FileMessage('test');
 

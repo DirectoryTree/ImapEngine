@@ -471,10 +471,8 @@ class Message implements Arrayable, JsonSerializable, MessageInterface
             throw new InvalidArgumentException('A partial fetch requires a length.');
         }
 
-        $key = $item->key();
-
-        if ($length === null && $peek && $this->data->has($key)) {
-            return $this->data->get($key);
+        if ($length === null && $peek && $this->data->has($item)) {
+            return $this->data->get($item);
         }
 
         $response = $this->folder->connection()->fetch($this->uid(), ($peek ? $item->peek() : $item)->toImap());
@@ -487,7 +485,7 @@ class Message implements Arrayable, JsonSerializable, MessageInterface
             $this->mergeData($data);
         }
 
-        return $data->get($key);
+        return $data->get($item);
     }
 
     /**

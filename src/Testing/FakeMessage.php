@@ -4,15 +4,25 @@ namespace DirectoryTree\ImapEngine\Testing;
 
 use BackedEnum;
 use DirectoryTree\ImapEngine\BodyStructureCollection;
+use DirectoryTree\ImapEngine\FetchedMessageData;
 use DirectoryTree\ImapEngine\HasFlags;
 use DirectoryTree\ImapEngine\HasMessageAccessors;
 use DirectoryTree\ImapEngine\HasParsedMessage;
+use DirectoryTree\ImapEngine\MessageData\Attribute;
+use DirectoryTree\ImapEngine\MessageData\FetchItemInterface;
 use DirectoryTree\ImapEngine\MessageInterface;
 use DirectoryTree\ImapEngine\Support\Enum;
 
 class FakeMessage implements MessageInterface
 {
     use HasFlags, HasMessageAccessors, HasParsedMessage;
+
+    /**
+     * Additional attributes keyed by their FETCH response name.
+     *
+     * @var array<string, mixed>
+     */
+    protected array $attributes = [];
 
     /**
      * Constructor.
@@ -25,6 +35,45 @@ class FakeMessage implements MessageInterface
         protected ?BodyStructureCollection $bodyStructure = null,
         protected ?int $modSequence = null,
     ) {}
+
+    /**
+     * Set the value returned for a fetch item.
+     */
+    public function with(FetchItemInterface $item, mixed $value): static
+    {
+        match ($item) {
+            Attribute::Flags => $this->flags = $value,
+            Attribute::Size => $this->size = $value,
+            Attribute::ModSequence => $this->modSequence = $value,
+            Attribute::BodyStructure => $this->bodyStructure = $value,
+            default => $this->attributes[$item->key()] = $value,
+        };
+
+        return $this;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function data(): FetchedMessageData
+    {
+        $attributes = [
+            ...$this->attributes,
+            'UID' => $this->uid(),
+            'FLAGS' => $this->flags(),
+            'RFC822.SIZE' => (string) $this->size(),
+        ];
+
+        if (! is_null($this->modSequence)) {
+            $attributes['MODSEQ'] = [$this->modSequence()];
+        }
+
+        if ($this->hasBodyStructure()) {
+            $attributes['BODYSTRUCTURE'] = $this->bodyStructure();
+        }
+
+        return new FetchedMessageData($attributes);
+    }
 
     /**
      * {@inheritDoc}

@@ -11,6 +11,7 @@ use DirectoryTree\ImapEngine\Folder;
 use DirectoryTree\ImapEngine\Mailbox;
 use DirectoryTree\ImapEngine\Message;
 use DirectoryTree\ImapEngine\MessageData;
+use DirectoryTree\ImapEngine\MessageData\FetchItemInterface;
 
 test('it creates a message from fetch response data', function () {
     $stream = new FakeStream;
@@ -52,6 +53,26 @@ test('it preserves standard and extension attributes without dedicated propertie
     expect($data->get('UNKNOWN', 'missing'))->toBe('missing');
     expect($data->size())->toBe(0);
     expect($data->modSequence())->toBe(9223372036854775807);
+});
+
+test('custom fetch items use their case-insensitive response key and preserve explicit nulls', function () {
+    $item = new class implements FetchItemInterface
+    {
+        public function key(): string
+        {
+            return 'threadid';
+        }
+
+        public function toImap(): string
+        {
+            return 'THREADID';
+        }
+    };
+
+    $data = new FetchedMessageData(['THREADID' => null]);
+
+    expect($data->has($item))->toBeTrue();
+    expect($data->get($item, 'missing'))->toBeNull();
 });
 
 test('it preserves multiple body sections and partial offsets', function () {

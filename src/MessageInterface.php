@@ -2,6 +2,7 @@
 
 namespace DirectoryTree\ImapEngine;
 
+use BadMethodCallException;
 use Carbon\CarbonInterface;
 use Stringable;
 use ZBateson\MailMimeParser\Header\IHeader;
@@ -10,6 +11,13 @@ use ZBateson\MailMimeParser\Message as MailMimeMessage;
 
 interface MessageInterface extends FlaggableInterface, Stringable
 {
+    /**
+     * Get all data fetched for the message.
+     *
+     * @throws BadMethodCallException When the message was loaded from a file.
+     */
+    public function data(): FetchedMessageData;
+
     /**
      * Get the message's identifier.
      */
