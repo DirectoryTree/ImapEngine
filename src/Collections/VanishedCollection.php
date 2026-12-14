@@ -4,6 +4,7 @@ namespace DirectoryTree\ImapEngine\Collections;
 
 use DirectoryTree\ImapEngine\Support\MessageSetMatcher;
 use DirectoryTree\ImapEngine\Vanished;
+use Generator;
 use Illuminate\Support\Collection;
 use Illuminate\Support\LazyCollection;
 
@@ -33,9 +34,22 @@ class VanishedCollection extends Collection
      */
     public function uids(): LazyCollection
     {
-        return $this->lazy()
-            ->flatMap(fn (Vanished $vanished) => $vanished->uids())
-            ->unique()
-            ->values();
+        $groups = $this->all();
+
+        return new LazyCollection(static function () use ($groups): Generator {
+            $seen = [];
+
+            foreach ($groups as $group) {
+                foreach ($group->uids() as $uid) {
+                    if (isset($seen[$uid])) {
+                        continue;
+                    }
+
+                    $seen[$uid] = true;
+
+                    yield $uid;
+                }
+            }
+        });
     }
 }
