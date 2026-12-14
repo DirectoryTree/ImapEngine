@@ -2,7 +2,6 @@
 
 namespace DirectoryTree\ImapEngine\Support;
 
-use Illuminate\Support\Collection;
 use Illuminate\Support\LazyCollection;
 use InvalidArgumentException;
 
@@ -15,13 +14,6 @@ class SequenceSet
      */
     public static function format(int|string|array $from, int|float|string|null $to = null): string
     {
-        if (is_array($from)) {
-            // Compression can omit intermediate values, so validate each one first.
-            foreach ($from as $value) {
-                static::assertValidSequenceSet((string) $value);
-            }
-        }
-
         $set = match (true) {
             is_array($from) => static::toSequenceSet($from),
             is_null($to) => (string) $from,
@@ -69,25 +61,39 @@ class SequenceSet
      */
     protected static function toSequenceSet(array $values): string
     {
-        return Collection::make(array_values($values))
-            ->chunkWhile(function (int|string $value, int $key, Collection $range) {
-                $previous = $range->last();
+        $set = '';
+        $start = $end = null;
 
-                if (! is_numeric($value) || ! is_numeric($previous)) {
-                    return false;
-                }
+        foreach ($values as $value) {
+            // Compression can omit intermediate values, so validate each one first.
+            static::assertValidSequenceSet((string) $value);
 
-                $difference = (int) $value - (int) $previous;
-                $direction = (int) $previous <=> (int) $range->first();
+            if (isset($end) && ! static::isNextInRange($start, $end, $value)) {
+                $set .= static::toSequenceRange($start, $end).',';
+                $start = null;
+            }
 
-                return in_array($difference, [-1, 1], true)
-                    && ($range->count() === 1 || $difference === $direction);
-            })
-            ->map(fn (Collection $range) => static::toSequenceRange(
-                $range->first(),
-                $range->last(),
-            ))
-            ->implode(',');
+            $start ??= $value;
+            $end = $value;
+        }
+
+        return is_null($start) ? '' : $set.static::toSequenceRange($start, $end);
+    }
+
+    /**
+     * Determine if the next value extends the range in the same direction.
+     */
+    protected static function isNextInRange(int|string $start, int|string $end, int|string $value): bool
+    {
+        if (! is_numeric($end) || ! is_numeric($value)) {
+            return false;
+        }
+
+        return match ($value - $end) {
+            1 => $end >= $start,
+            -1 => $end <= $start,
+            default => false,
+        };
     }
 
     /**

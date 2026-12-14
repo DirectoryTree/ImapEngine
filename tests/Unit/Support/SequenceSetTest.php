@@ -80,6 +80,15 @@ test('set converts consecutive values into sequence ranges', function () {
     expect(SequenceSet::format([1, '*']))->toBe('1,*');
 });
 
+test('set starts a new range when the direction changes or a value repeats', function (): void {
+    expect(SequenceSet::format([1, '2', 3, 2, 1, 1, 2]))->toBe('1:3,2:1,1:2');
+    expect(SequenceSet::format([3, 2, 3, 4, 4]))->toBe('3:2,3:4,4');
+});
+
+test('set preserves explicit ranges and wildcards between consecutive values', function (): void {
+    expect(SequenceSet::format([1, 2, '3:5', 6, 7, '*', 9, 8]))->toBe('1:2,3:5,6:7,*,9:8');
+});
+
 test('set ignores $to when $from is a single-element array', function () {
     expect(SequenceSet::format([5], 10))->toBe('5');
 });
