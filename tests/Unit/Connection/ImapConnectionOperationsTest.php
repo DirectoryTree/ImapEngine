@@ -1,6 +1,7 @@
 <?php
 
 use DirectoryTree\ImapEngine\Connection\ImapConnection;
+use DirectoryTree\ImapEngine\Connection\Responses\SearchResponseParser;
 use DirectoryTree\ImapEngine\Connection\Streams\FakeStream;
 use DirectoryTree\ImapEngine\Enums\ImapIdentifier;
 use DirectoryTree\ImapEngine\Enums\ImapSortKey;
@@ -158,6 +159,27 @@ test('search supports both identifier types without changing search criteria', f
 })->with([
     [ImapIdentifier::Uid, 'UID SEARCH'],
     [ImapIdentifier::MessageNumber, 'SEARCH'],
+]);
+
+test('search returns the ESEARCH response for its command tag and identifier type', function (ImapIdentifier $identifier, string $expected, array $ids) {
+    $connection = ImapConnection::fake([
+        '* OK Welcome',
+        '* ESEARCH UID ALL 99',
+        '* ESEARCH (TAG "tag1") UID ALL 88',
+        '* ESEARCH (TAG "TAG1") ALL 1:3',
+        '* ESEARCH (TAG "TAG1") UID ALL 7:9',
+        'TAG1 OK SEARCH completed',
+    ]);
+    $connection->connect('localhost');
+
+    $response = $connection->search(['ALL'], identifier: $identifier);
+
+    expect((string) $response)->toBe($expected);
+    expect(SearchResponseParser::identifiers($response)->all())->toBe($ids);
+    $connection->disconnect();
+})->with([
+    [ImapIdentifier::Uid, '* ESEARCH (TAG "TAG1") UID ALL 7:9', [7, 8, 9]],
+    [ImapIdentifier::MessageNumber, '* ESEARCH (TAG "TAG1") ALL 1:3', [1, 2, 3]],
 ]);
 
 test('sort supports both identifier types', function (ImapIdentifier $identifier, string $command) {

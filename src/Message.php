@@ -213,13 +213,7 @@ class Message implements Arrayable, JsonSerializable, MessageInterface
      */
     public function copy(string $folder): ?int
     {
-        $mailbox = $this->folder->mailbox();
-
-        if (! $mailbox->capabilities()->supports('UIDPLUS')) {
-            throw new ImapCapabilityException(
-                'Unable to copy message. IMAP server does not support UIDPLUS capability'
-            );
-        }
+        $this->folder->mailbox()->capabilities()->require('UIDPLUS');
 
         return $this->folder->connection()->copy($this->uid(), $folder)->uid();
     }

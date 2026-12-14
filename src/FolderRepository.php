@@ -4,7 +4,6 @@ namespace DirectoryTree\ImapEngine;
 
 use DirectoryTree\ImapEngine\Collections\FolderCollection;
 use DirectoryTree\ImapEngine\Connection\Responses\UntaggedResponse;
-use DirectoryTree\ImapEngine\Exceptions\ImapCapabilityException;
 use DirectoryTree\ImapEngine\Support\Str;
 
 class FolderRepository implements FolderRepositoryInterface
@@ -77,11 +76,7 @@ class FolderRepository implements FolderRepositoryInterface
     public function get(?string $match = '*', ?string $reference = ''): FolderCollection
     {
         $return = array_map(function (FolderDataItemInterface $item) {
-            if (! $this->mailbox->capabilities()->supports($item->capability())) {
-                throw new ImapCapabilityException(
-                    "Unable to fetch {$item->key()} folder data. IMAP server does not support {$item->capability()} capability."
-                );
-            }
+            $this->mailbox->capabilities()->require($item->capability());
 
             return $item->toImap();
         }, $this->dataItems);

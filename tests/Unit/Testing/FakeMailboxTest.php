@@ -173,7 +173,7 @@ test('it rejects selection options for unsupported capabilities', function () {
 
     expect(fn () => $mailbox->select($folder, options: new CondStore))->toThrow(
         ImapCapabilityException::class,
-        'Unable to select folder with [CONDSTORE]. IMAP server does not support it.',
+        'The IMAP server does not support the [CONDSTORE] capability.',
     );
 
     expect($mailbox->selected($folder))->toBeFalse();

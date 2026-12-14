@@ -193,6 +193,27 @@ test('find or fail throws when fetch returns no messages', function () {
     expect(fn () => $query->findOrFail(42))->toThrow(ItemNotFoundException::class);
 });
 
+test('uids returns the matching messages in query order', function (string $response, array $expected) {
+    $connection = ImapConnection::fake([
+        '* OK Welcome', 'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
+        $response, 'TAG3 OK SEARCH completed',
+    ]);
+    $mailbox = new Mailbox;
+    $mailbox->connect($connection);
+
+    expect(query($mailbox)->uids()->all())->toBe($expected);
+    $connection->stream()->assertWritten('TAG3 UID SEARCH ALL');
+    $connection->disconnect();
+})->with([
+    'plain search' => ['* SEARCH 2 3 4 8', [8, 4, 3, 2]],
+    'compact ranges' => ['* ESEARCH (TAG "TAG3") UID ALL 2:4,8', [8, 4, 3, 2]],
+    'other return items' => ['* esearch (tag "TAG3") uid count 3 all 12,5:4 max 12', [12, 5, 4]],
+    'nested extension data' => ['* ESEARCH (TAG "TAG3") UID X-INFO (ALL 99) ALL 7:8', [8, 7]],
+    'no matches' => ['* ESEARCH (TAG "TAG3") UID', []],
+    'zero count' => ['* ESEARCH (TAG "TAG3") UID COUNT 0', []],
+]);
+
 test('search sends international text with the appropriate session charset', function (string $capabilities, ?string $enabled, string $charset) {
     $stream = new FakeStream;
     $stream->open();
@@ -204,7 +225,7 @@ test('search sends international text with the appropriate session charset', fun
         ...($enabled ? ['* ENABLED '.$enabled, 'TAG3 OK ENABLE completed'] : []),
         ($enabled ? 'TAG4' : 'TAG3').' OK SELECT completed',
         '+ Ready for literal',
-        '* SEARCH 42',
+        $enabled === 'IMAP4REV2' ? '* ESEARCH (TAG "TAG5") UID ALL 42' : '* SEARCH 42',
         ($enabled ? 'TAG5' : 'TAG4').' OK SEARCH completed',
     ]);
 

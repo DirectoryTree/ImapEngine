@@ -215,7 +215,7 @@ test('examine rejects unsupported options before sending the command', function 
     $mailbox->connect($connection);
 
     expect(fn () => $mailbox->examine(new Folder($mailbox, 'INBOX'), new CondStore))
-        ->toThrow(ImapCapabilityException::class);
+        ->toThrow(ImapCapabilityException::class, 'The IMAP server does not support the [CONDSTORE] capability.');
     $connection->stream()->assertNotWritten('EXAMINE');
     $connection->disconnect();
 });

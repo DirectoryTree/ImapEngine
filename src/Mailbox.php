@@ -250,9 +250,6 @@ class Mailbox implements MailboxInterface
      */
     public function folders(): FolderRepositoryInterface
     {
-        // Ensure the connection is established.
-        $this->connection();
-
         return new FolderRepository($this);
     }
 
@@ -343,32 +340,6 @@ class Mailbox implements MailboxInterface
     }
 
     /**
-     * Validate and enable extensions required by selection options.
-     *
-     * @param  OptionInterface[]  $options
-     */
-    protected function prepareSelectionOptions(array $options): void
-    {
-        foreach ($options as $option) {
-            if (! $this->capabilities()->supports($option->capability())) {
-                throw new ImapCapabilityException(
-                    "Unable to select folder with [{$option->capability()}]. IMAP server does not support it."
-                );
-            }
-
-            if ($option instanceof RequiresEnablementInterface) {
-                $this->enable($option->capability());
-
-                if (! $this->capabilities()->enabled($option->capability())) {
-                    throw new ImapCapabilityException(
-                        "Unable to select folder with [{$option->capability()}]. IMAP server did not enable it."
-                    );
-                }
-            }
-        }
-    }
-
-    /**
      * {@inheritDoc}
      */
     public function examine(FolderInterface $folder, OptionInterface ...$options): Result
@@ -393,5 +364,27 @@ class Mailbox implements MailboxInterface
     public function selected(FolderInterface $folder): bool
     {
         return $this->selection && $this->folder?->is($folder);
+    }
+
+    /**
+     * Validate and enable extensions required by selection options.
+     *
+     * @param  OptionInterface[]  $options
+     */
+    protected function prepareSelectionOptions(array $options): void
+    {
+        foreach ($options as $option) {
+            $this->capabilities()->require($option->capability());
+
+            if ($option instanceof RequiresEnablementInterface) {
+                $this->enable($option->capability());
+
+                if (! $this->capabilities()->enabled($option->capability())) {
+                    throw new ImapCapabilityException(
+                        "Unable to select folder with [{$option->capability()}]. IMAP server did not enable it."
+                    );
+                }
+            }
+        }
     }
 }

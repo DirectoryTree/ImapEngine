@@ -5,7 +5,6 @@ namespace DirectoryTree\ImapEngine;
 use Closure;
 use DirectoryTree\ImapEngine\Connection\ConnectionInterface;
 use DirectoryTree\ImapEngine\Connection\ImapQueryBuilder;
-use DirectoryTree\ImapEngine\Exceptions\ImapCapabilityException;
 use DirectoryTree\ImapEngine\Selection\OptionInterface;
 use DirectoryTree\ImapEngine\Selection\Result;
 use DirectoryTree\ImapEngine\Support\Str;
@@ -115,9 +114,7 @@ class Folder implements Arrayable, FolderInterface, JsonSerializable
      */
     public function events(callable $callback, callable|int $timeout = 300, OptionInterface ...$options): void
     {
-        if (! $this->mailbox->capabilities()->supports('IDLE')) {
-            throw new ImapCapabilityException('Unable to IDLE. IMAP server does not support IDLE capability.');
-        }
+        $this->mailbox->capabilities()->require('IDLE');
 
         // Normalize timeout into a closure.
         if (is_callable($timeout) && ! $timeout instanceof Closure) {
@@ -179,11 +176,7 @@ class Folder implements Arrayable, FolderInterface, JsonSerializable
      */
     public function quota(): array
     {
-        if (! $this->mailbox->capabilities()->supports('QUOTA')) {
-            throw new ImapCapabilityException(
-                'Unable to fetch mailbox quotas. IMAP server does not support QUOTA capability.'
-            );
-        }
+        $this->mailbox->capabilities()->require('QUOTA');
 
         $responses = $this->mailbox->connection()->getQuotaRoot($this->path);
 

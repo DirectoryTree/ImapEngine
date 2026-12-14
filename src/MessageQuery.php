@@ -6,7 +6,7 @@ use BackedEnum;
 use DateTimeInterface;
 use DirectoryTree\ImapEngine\Collections\MessageCollection;
 use DirectoryTree\ImapEngine\Connection\ImapQueryBuilder;
-use DirectoryTree\ImapEngine\Connection\Tokens\Token;
+use DirectoryTree\ImapEngine\Connection\Responses\SearchResponseParser;
 use DirectoryTree\ImapEngine\Enums\ImapFlag;
 use DirectoryTree\ImapEngine\Enums\ImapIdentifier;
 use DirectoryTree\ImapEngine\Enums\SortDirection;
@@ -82,9 +82,7 @@ class MessageQuery implements MessageQueryInterface
      */
     public function uids(): Collection
     {
-        return $this->pageUids($this->matchingUids())
-            ->values()
-            ->map(fn (string|int $uid) => (int) $uid);
+        return $this->pageUids($this->matchingUids())->values();
     }
 
     /**
@@ -272,13 +270,11 @@ class MessageQuery implements MessageQueryInterface
      */
     public function find(int $id, ImapIdentifier $identifier = ImapIdentifier::Uid): ?MessageInterface
     {
-        $data = $this->id($id, $identifier);
-
-        if (! $data) {
-            return null;
+        if ($data = $this->id($id, $identifier)) {
+            return $this->process(new MessageCollection([$data->uid()]))->first();
         }
 
-        return $this->process(new MessageCollection([$data->uid()]))->first();
+        return null;
     }
 
     /**
@@ -498,7 +494,9 @@ class MessageQuery implements MessageQueryInterface
             ]);
         }
 
-        return $this->folder->connection()->fetch($uids->all(), $fetch)->messages()
+        return $this->folder->connection()
+            ->fetch($uids->all(), $fetch)
+            ->messages()
             ->keyBy(fn (FetchedMessageData $data) => $data->uid());
     }
 
@@ -524,24 +522,21 @@ class MessageQuery implements MessageQueryInterface
         }
 
         $compiled = $this->query->compile();
-        $charset = $compiled->charset;
+        $mailbox = $this->folder->mailbox();
 
-        if ($charset !== null) {
-            $capabilities = $this->folder->mailbox()->capabilities();
+        $charset = match (true) {
+            $compiled->charset === null => null,
+            $mailbox->capabilities()->enabled('UTF8=ACCEPT') => null,
+            $mailbox->capabilities()->usesImap4Rev2() => null,
+            default => $compiled->charset,
+        };
 
-            // UTF-8 sessions prohibit an explicit SEARCH charset.
-            // https://www.rfc-editor.org/rfc/rfc6855#section-3
-            if ($capabilities->enabled('UTF8=ACCEPT') || $capabilities->usesImap4Rev2()) {
-                $charset = null;
-            }
-        }
+        $response = $this->folder->connection(refresh: true)->search(
+            [$compiled->criteria()],
+            charset: $charset
+        );
 
-        $response = $this->folder->connection(refresh: true)->search([$compiled->criteria()], charset: $charset);
-
-        return new Collection(array_map(
-            fn (Token $token) => $token->value,
-            $response->tokensAfter(2)
-        ));
+        return SearchResponseParser::identifiers($response);
     }
 
     /**
@@ -549,11 +544,7 @@ class MessageQuery implements MessageQueryInterface
      */
     protected function sort(ImapSort $sort): Collection
     {
-        if (! $this->folder->mailbox()->capabilities()->supports('SORT')) {
-            throw new ImapCapabilityException(
-                'Unable to sort messages. IMAP server does not support SORT capability.'
-            );
-        }
+        $this->folder->mailbox()->capabilities()->require('SORT');
 
         if ($this->query->isEmpty()) {
             $this->query->all();
@@ -561,10 +552,7 @@ class MessageQuery implements MessageQueryInterface
 
         $response = $this->folder->connection(refresh: true)->sort($sort, $this->query->toTokens());
 
-        return new Collection(array_map(
-            fn (Token $token) => $token->value,
-            $response->tokensAfter(2)
-        ));
+        return SearchResponseParser::identifiers($response);
     }
 
     /**
@@ -573,7 +561,10 @@ class MessageQuery implements MessageQueryInterface
     protected function id(int $id, ImapIdentifier $identifier = ImapIdentifier::Uid): ?FetchedMessageData
     {
         try {
-            return $this->folder->connection(refresh: true)->fetch($id, 'UID', identifier: $identifier)->messages()->first();
+            return $this->folder->connection(refresh: true)
+                ->fetch($id, 'UID', identifier: $identifier)
+                ->messages()
+                ->first();
         } catch (ImapCommandException $e) {
             // IMAP servers may return an error if the message number is not found.
             // If the identifier being used is a message number, and the message

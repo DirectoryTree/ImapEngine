@@ -6,6 +6,7 @@ use DirectoryTree\ImapEngine\Connection\Streams\FakeStream;
 use DirectoryTree\ImapEngine\Exceptions\ImapCommandException;
 use DirectoryTree\ImapEngine\Exceptions\ImapConnectionFailedException;
 use DirectoryTree\ImapEngine\Folder;
+use DirectoryTree\ImapEngine\FolderData;
 use DirectoryTree\ImapEngine\Mailbox;
 use DirectoryTree\ImapEngine\MessageQuery;
 
@@ -414,6 +415,29 @@ test('connect does not authenticate when the tls handshake fails', function (boo
     $stream->assertNotWritten('LOGIN');
     $stream->assertNotWritten('AUTHENTICATE');
 })->with([false, 0])->with(['login', 'xoauth2', 'external']);
+
+test('folder queries connect only when executed', function () {
+    $mailbox = new class extends Mailbox
+    {
+        public function connect(?ConnectionInterface $connection = null): void
+        {
+            parent::connect($connection ?? ImapConnection::fake([
+                '* OK Welcome to IMAP',
+                'TAG1 OK Logged in',
+                '* CAPABILITY IMAP4rev1 SPECIAL-USE',
+                'TAG2 OK CAPABILITY completed',
+                '* LIST (\\Sent) "/" "Outgoing"',
+                'TAG3 OK LIST completed',
+            ]));
+        }
+    };
+
+    $folders = $mailbox->folders()->with(FolderData::SpecialUse);
+
+    expect($mailbox->connected())->toBeFalse();
+    expect($folders->get()->first()->path())->toBe('Outgoing');
+    expect($mailbox->connected())->toBeTrue();
+});
 
 test('folders', function () {
     $mailbox = Mailbox::make();

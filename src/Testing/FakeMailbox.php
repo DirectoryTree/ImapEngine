@@ -233,11 +233,7 @@ class FakeMailbox implements MailboxInterface
     protected function prepareSelectionOptions(array $options): void
     {
         foreach ($options as $option) {
-            if (! $this->capabilities()->supports($option->capability())) {
-                throw new ImapCapabilityException(
-                    "Unable to select folder with [{$option->capability()}]. IMAP server does not support it."
-                );
-            }
+            $this->capabilities()->require($option->capability());
 
             if ($option instanceof RequiresEnablementInterface) {
                 $this->enable($option->capability());
