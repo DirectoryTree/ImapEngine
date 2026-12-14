@@ -141,16 +141,13 @@ class Folder implements Arrayable, FolderInterface, JsonSerializable
             $frequency = $frequency(...);
         }
 
-        (new Poll(clone $this, $frequency))->start(
-            function (MessageInterface $message) use ($callback) {
-                if (! $this->mailbox->connected()) {
-                    $this->mailbox->connect();
-                }
+        (new Poll(clone $this, $frequency))->start(function (MessageInterface $message) use ($callback) {
+            if (! $this->mailbox->connected()) {
+                $this->mailbox->connect();
+            }
 
-                return $callback($message);
-            },
-            $query ?? fn (MessageQuery $query) => $query
-        );
+            return $callback($message);
+        }, $query);
     }
 
     /**

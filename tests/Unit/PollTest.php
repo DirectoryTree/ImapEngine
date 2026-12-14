@@ -26,7 +26,7 @@ test('poll propagates callback exceptions without reconnecting', function (strin
 
     expect(fn () => (new Poll($folder, 1))->start(function () use ($exception) {
         throw $exception;
-    }, fn (MessageQueryInterface $query) => $query))->toThrow($exception);
+    }))->toThrow($exception);
 
     expect($mailbox->connected())->toBeFalse();
     expect($connection->stream()->opened())->toBeFalse();
@@ -57,7 +57,7 @@ test('poll still reconnects when retrieving messages loses the connection', func
         $received[] = $message->uid();
 
         return false;
-    }, fn (MessageQueryInterface $query) => $query);
+    });
 
     expect($received)->toBe([1]);
     expect($mailbox->connected())->toBeFalse();
@@ -88,12 +88,38 @@ test('poll stops and disconnects immediately when the callback returns false', f
         $received[] = $message->uid();
 
         return false;
-    }, fn (MessageQueryInterface $query) => $query);
+    });
 
     expect($received)->toBe([1]);
     expect($mailbox->connected())->toBeFalse();
     expect($connection->stream()->opened())->toBeFalse();
     $connection->stream()->assertWritten('TAG7 LOGOUT');
+});
+
+test('poll uses the highest existing UID when the server omits UIDNEXT', function () {
+    $connection = ImapConnection::fake([
+        '* OK Welcome', 'TAG1 OK LOGIN completed',
+        '* OK [UIDVALIDITY 1]', 'TAG2 OK SELECT completed',
+        'TAG3 OK NOOP completed',
+        '* SEARCH 2 6', 'TAG4 OK SEARCH completed',
+        '* OK [UIDVALIDITY 1]', '* OK [UIDNEXT 10]', 'TAG5 OK SELECT completed',
+        'TAG6 OK NOOP completed',
+        '* SEARCH 9 7', 'TAG7 OK SEARCH completed',
+        '* 4 FETCH (UID 9 FLAGS ())', '* 3 FETCH (UID 7 FLAGS ())', 'TAG8 OK FETCH completed',
+        '* BYE Logging out', 'TAG9 OK LOGOUT completed',
+    ]);
+    $folder = new Folder(new ScriptedMailbox($connection), 'INBOX');
+    $received = [];
+
+    (new Poll($folder, 1))->start(function (MessageInterface $message) use (&$received) {
+        $received[] = $message->uid();
+
+        return $message->uid() !== 9;
+    }, fn (MessageQueryInterface $query) => $query->unseen()->orderByUid('desc'));
+
+    expect($received)->toBe([7, 9]);
+    $connection->stream()->assertWritten('TAG4 UID SEARCH ALL');
+    $connection->stream()->assertWritten('TAG7 UID SEARCH UNSEEN UID 7:*');
 });
 
 test('poll preserves or resets its uid baseline when selecting again', function (int $validity, int $uidNext, array $expected) {
@@ -118,7 +144,7 @@ test('poll preserves or resets its uid baseline when selecting again', function 
         $received[] = $message->uid();
 
         return $message->uid() !== 4;
-    }, fn (MessageQueryInterface $query) => $query);
+    });
 
     expect($received)->toBe([1, 2, 3, ...$expected]);
     $start = $validity === 1 ? 4 : $uidNext;
