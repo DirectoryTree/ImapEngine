@@ -99,6 +99,11 @@ interface FolderInterface
     public function select(bool $force = false, OptionInterface ...$options): Result;
 
     /**
+     * Select the current folder in read-only mode.
+     */
+    public function examine(OptionInterface ...$options): Result;
+
+    /**
      * Get the folder's quotas.
      *
      * @return array<array-key, array<string, array{usage: int, limit: int}>>
@@ -111,13 +116,6 @@ interface FolderInterface
      * @return array<string, string>
      */
     public function status(): array;
-
-    /**
-     * Examine the current folder and get detailed status information.
-     *
-     * @return array<int, list<string|array>>
-     */
-    public function examine(OptionInterface ...$options): array;
 
     /**
      * Expunge the mailbox and return sequence numbers and vanished UIDs.

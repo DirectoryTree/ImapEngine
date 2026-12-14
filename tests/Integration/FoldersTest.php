@@ -83,15 +83,15 @@ test('status', function () {
     ]);
 });
 
-test('examine', function () {
-    $folder = mailbox()->inbox();
+test('examine returns the folder selection details without selecting it for writing', function () {
+    $folder = mailbox()->folders()->create('examined');
+    $folder->messages()->append("Subject: selection test\r\n\r\nbody");
 
-    expect($folder->status())->toHaveKeys([
-        'MESSAGES',
-        'UIDNEXT',
-        'UIDVALIDITY',
-        'UNSEEN',
-    ]);
+    $result = $folder->examine();
+
+    expect($result->exists())->toBe(1);
+    expect($folder->mailbox()->selected($folder))->toBeFalse();
+    expect($result->uidValidity())->toBe($folder->select()->uidValidity());
 });
 
 test('delete', function () {

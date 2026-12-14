@@ -196,7 +196,7 @@ test('examine forwards selection options and enables qresync before selection', 
     $mailbox->connect($connection);
     $folder = new Folder($mailbox, 'INBOX');
 
-    expect($folder->examine($option))->not->toBeEmpty();
+    expect($folder->examine($option)->highestModSequence())->toBe(43);
     expect($mailbox->selected($folder))->toBeFalse();
     $connection->stream()->assertWritten('TAG'.$tag.' EXAMINE "INBOX" ('.$option->toImap().')');
     if ($qresync) {

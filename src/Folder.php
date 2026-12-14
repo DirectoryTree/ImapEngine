@@ -174,6 +174,14 @@ class Folder implements Arrayable, FolderInterface, JsonSerializable
     /**
      * {@inheritDoc}
      */
+    public function examine(OptionInterface ...$options): Result
+    {
+        return $this->mailbox->examine($this, ...$options);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
     public function quota(): array
     {
         $this->mailbox->capabilities()->require('QUOTA');
@@ -215,18 +223,6 @@ class Folder implements Arrayable, FolderInterface, JsonSerializable
         }
 
         return $values;
-    }
-
-    /**
-     * {@inheritDoc}
-     */
-    public function examine(OptionInterface ...$options): array
-    {
-        return $this->mailbox->examine($this, ...$options)
-            ->changes()
-            ->responses()
-            ->untagged()
-            ->toArray();
     }
 
     /**

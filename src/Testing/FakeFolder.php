@@ -204,18 +204,16 @@ class FakeFolder implements FolderInterface
     /**
      * {@inheritDoc}
      */
-    public function status(): array
+    public function examine(OptionInterface ...$options): Result
     {
-        return [];
+        return $this->mailbox?->examine($this, ...$options) ?? new Result;
     }
 
     /**
      * {@inheritDoc}
      */
-    public function examine(OptionInterface ...$options): array
+    public function status(): array
     {
-        $this->mailbox?->examine($this, ...$options);
-
         return [];
     }
 

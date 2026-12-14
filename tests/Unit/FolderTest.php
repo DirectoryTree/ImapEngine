@@ -197,9 +197,11 @@ test('it examines a folder using the typed selection result', function () {
         'TAG2 OK EXAMINE completed',
     ]));
 
-    $folder = new Folder($mailbox, 'INBOX');
+    $result = (new Folder($mailbox, 'INBOX'))->examine();
 
-    expect($folder->examine())->toBe([
+    expect($result->exists())->toBe(3);
+    expect($result->uidValidity())->toBe(777);
+    expect($result->responses()->untagged()->toArray())->toBe([
         ['*', '3', 'EXISTS'],
         ['*', 'OK', ['UIDVALIDITY', '777'], 'UIDs', 'valid'],
     ]);
@@ -219,7 +221,11 @@ test('examining a folder excludes updates from the previous folder', function ()
     $mailbox->connect($connection);
     (new Folder($mailbox, 'INBOX'))->select();
 
-    expect((new Folder($mailbox, 'Archive'))->examine())->toBe([
+    $result = (new Folder($mailbox, 'Archive'))->examine();
+
+    expect($result->exists())->toBe(1);
+    expect($result->responses()->untagged('EXISTS'))->toHaveCount(2);
+    expect($result->changes()->responses()->untagged()->toArray())->toBe([
         ['*', '1', 'EXISTS'],
         ['*', 'OK', ['UIDVALIDITY', '222']],
     ]);

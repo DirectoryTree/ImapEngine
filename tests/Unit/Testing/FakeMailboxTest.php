@@ -244,7 +244,7 @@ test('fake examine validates and enables selection options', function () {
     $mailbox = FakeMailbox::make([], [new FakeFolder('INBOX')], ['IMAP4rev1', 'ENABLE', 'QRESYNC']);
     $folder = $mailbox->folders()->find('INBOX');
 
-    expect($folder->examine(new QuickResync(1, 42)))->toBe([]);
+    expect($folder->examine(new QuickResync(1, 42))->changes()->messages())->toBeEmpty();
     expect($mailbox->capabilities()->enabled('QRESYNC'))->toBeTrue();
     expect($mailbox->selected($folder))->toBeFalse();
     expect(fn () => $folder->examine(new CondStore))->toThrow(ImapCapabilityException::class);
