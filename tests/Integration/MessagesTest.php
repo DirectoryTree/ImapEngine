@@ -336,6 +336,9 @@ test('copy', function () {
 test('move', function () {
     $folder = folder();
 
+    $targetFolder = $folder->mailbox()->folders()->firstOrCreate(uniqid());
+    $targetFolder->messages()->append("Subject: Already here\r\n\r\nExisting message");
+
     $messages = $folder->messages();
 
     $uid = $messages->append(
@@ -347,22 +350,16 @@ test('move', function () {
 
     $message = $messages->withHeaders()->withBody()->find($uid);
 
-    $targetFolder = $folder->mailbox()->folders()->firstOrCreate(
-        $targetFolderName = uniqid()
-    );
+    $newUid = $message->move($targetFolder->path());
 
-    expect($message->move($targetFolderName))->toBeNull();
+    expect($newUid)->toBeInt();
+    expect($folder->messages()->count())->toBe(0);
+    expect($targetFolder->messages()->count())->toBe(2);
 
-    $targetMessages = $targetFolder->messages()
+    $movedMessage = $targetFolder->messages()
         ->withHeaders()
         ->withBody()
-        ->get();
-
-    expect($folder->messages()->count())->toBe(0);
-    expect($targetMessages->count())->toBe(1);
-
-    /** @var Message $movedMessage */
-    $movedMessage = $targetMessages->first();
+        ->findOrFail($newUid);
 
     expect($movedMessage->from()->email())->toBe('foo@email.com');
     expect($movedMessage->text())->toBe('move test');

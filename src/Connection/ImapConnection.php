@@ -9,6 +9,7 @@ use DirectoryTree\ImapEngine\Connection\Responses\Data\Data;
 use DirectoryTree\ImapEngine\Connection\Responses\Data\ListData;
 use DirectoryTree\ImapEngine\Connection\Responses\Response;
 use DirectoryTree\ImapEngine\Connection\Responses\TaggedResponse;
+use DirectoryTree\ImapEngine\Connection\Responses\TransferResponse;
 use DirectoryTree\ImapEngine\Connection\Responses\UntaggedResponse;
 use DirectoryTree\ImapEngine\Connection\Streams\FakeStream;
 use DirectoryTree\ImapEngine\Connection\Streams\StreamInterface;
@@ -444,12 +445,7 @@ class ImapConnection implements ConnectionInterface
      */
     public function copy(string $folder, array|int $from, ?int $to = null): TaggedResponse
     {
-        $this->send('UID COPY', [
-            Str::set($from, $to),
-            Str::literal($folder),
-        ], $tag);
-
-        return $this->assertTaggedResponse($tag);
+        return $this->copyOrMove('UID COPY', $folder, $from, $to);
     }
 
     /**
@@ -457,12 +453,24 @@ class ImapConnection implements ConnectionInterface
      */
     public function move(string $folder, array|int $from, ?int $to = null): TaggedResponse
     {
-        $this->send('UID MOVE', [
+        return $this->copyOrMove('UID MOVE', $folder, $from, $to);
+    }
+
+    /**
+     * Keep the untagged replies that can carry COPYUID before the command completes.
+     *
+     * @see https://www.rfc-editor.org/rfc/rfc6851#section-4.3
+     */
+    protected function copyOrMove(string $command, string $folder, array|int $from, ?int $to): TaggedResponse
+    {
+        $this->send($command, [
             Str::set($from, $to),
             Str::literal($folder),
         ], $tag);
 
-        return $this->assertTaggedResponse($tag);
+        $response = $this->assertTaggedResponse($tag);
+
+        return new TransferResponse($response, $this->result->responses()->untagged());
     }
 
     /**
