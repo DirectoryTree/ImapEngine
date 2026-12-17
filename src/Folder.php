@@ -16,6 +16,11 @@ class Folder implements Arrayable, FolderInterface, JsonSerializable
     use ComparesFolders;
 
     /**
+     * Whether the folder's attributes and delimiter are available.
+     */
+    protected bool $metadataLoaded = true;
+
+    /**
      * Constructor.
      */
     public function __construct(
@@ -24,6 +29,18 @@ class Folder implements Arrayable, FolderInterface, JsonSerializable
         protected array $attributes = [],
         protected string $delimiter = '/',
     ) {}
+
+    /**
+     * Create a folder from its IMAP path and load its metadata on demand.
+     */
+    public static function lazy(Mailbox $mailbox, string $path): static
+    {
+        $folder = new static($mailbox, $path);
+
+        $folder->metadataLoaded = false;
+
+        return $folder;
+    }
 
     /**
      * Give the cloned folder its own mailbox connection.
@@ -72,6 +89,8 @@ class Folder implements Arrayable, FolderInterface, JsonSerializable
      */
     public function attributes(): array
     {
+        $this->loadMetadata();
+
         return $this->attributes;
     }
 
@@ -80,7 +99,25 @@ class Folder implements Arrayable, FolderInterface, JsonSerializable
      */
     public function delimiter(): string
     {
+        $this->loadMetadata();
+
         return $this->delimiter;
+    }
+
+    /**
+     * Load the attributes and hierarchy delimiter from a single LIST response.
+     */
+    protected function loadMetadata(): void
+    {
+        if ($this->metadataLoaded) {
+            return;
+        }
+
+        $folder = $this->mailbox->folders()->findOrFail(Str::fromImapUtf7($this->path));
+
+        $this->attributes = $folder->attributes();
+        $this->delimiter = $folder->delimiter();
+        $this->metadataLoaded = true;
     }
 
     /**
@@ -88,8 +125,12 @@ class Folder implements Arrayable, FolderInterface, JsonSerializable
      */
     public function name(): string
     {
+        if ($this->path === 'INBOX') {
+            return $this->path;
+        }
+
         return Str::fromImapUtf7(
-            last(explode($this->delimiter, $this->path))
+            last(explode($this->delimiter(), $this->path))
         );
     }
 
@@ -114,8 +155,6 @@ class Folder implements Arrayable, FolderInterface, JsonSerializable
      */
     public function events(callable $callback, callable|int $timeout = 300, OptionInterface ...$options): void
     {
-        $this->mailbox->capabilities()->require('IDLE');
-
         // Normalize timeout into a closure.
         if (is_callable($timeout) && ! $timeout instanceof Closure) {
             $timeout = $timeout(...);
@@ -141,13 +180,7 @@ class Folder implements Arrayable, FolderInterface, JsonSerializable
             $frequency = $frequency(...);
         }
 
-        (new Poll(clone $this, $frequency))->start(function (MessageInterface $message) use ($callback) {
-            if (! $this->mailbox->connected()) {
-                $this->mailbox->connect();
-            }
-
-            return $callback($message);
-        }, $query);
+        (new Poll(clone $this, $frequency))->start($callback, $query);
     }
 
     /**
@@ -245,8 +278,8 @@ class Folder implements Arrayable, FolderInterface, JsonSerializable
     {
         return [
             'path' => $this->path,
-            'attributes' => $this->attributes,
-            'delimiter' => $this->delimiter,
+            'attributes' => $this->attributes(),
+            'delimiter' => $this->delimiter(),
         ];
     }
 

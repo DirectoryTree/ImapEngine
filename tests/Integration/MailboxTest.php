@@ -8,10 +8,20 @@ test('connect', function () {
     $mailbox->connect();
 })->throwsNoExceptions();
 
-test('inbox', function () {
+test('the inbox can be queried before loading its folder metadata', function () {
     $mailbox = mailbox();
+    $inbox = $mailbox->inbox();
+    $query = $inbox->messages()->unseen();
 
-    expect($mailbox->inbox())->toBeInstanceOf(Folder::class);
+    expect($inbox)->toBeInstanceOf(Folder::class);
+    expect($mailbox->connected())->toBeFalse();
+    expect($query->count())->toBeInt();
+    expect($mailbox->selected($inbox))->toBeTrue();
+
+    $listed = $mailbox->folders()->findOrFail('INBOX');
+
+    expect($inbox->attributes())->toBe($listed->attributes());
+    expect($inbox->delimiter())->toBe($listed->delimiter());
 });
 
 test('capabilities', function () {

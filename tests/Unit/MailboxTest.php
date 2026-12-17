@@ -9,6 +9,7 @@ use DirectoryTree\ImapEngine\Folder;
 use DirectoryTree\ImapEngine\FolderData;
 use DirectoryTree\ImapEngine\Mailbox;
 use DirectoryTree\ImapEngine\MessageQuery;
+use Tests\Support\ScriptedMailbox;
 
 test('config defaults', function () {
     $mailbox = Mailbox::make();
@@ -125,6 +126,32 @@ test('connect', function () {
     ]));
 
     expect($mailbox->connected())->toBeTrue();
+});
+
+test('a closed connection is replaced on demand without reusing its selection or capabilities', function () {
+    $first = ImapConnection::fake([
+        '* OK Welcome', 'TAG1 OK LOGIN completed',
+        '* CAPABILITY IMAP4rev1 IDLE', 'TAG2 OK CAPABILITY completed',
+        '* OK [UIDVALIDITY 1]', 'TAG3 OK SELECT completed',
+    ]);
+    $second = ImapConnection::fake([
+        '* OK Welcome', 'TAG1 OK LOGIN completed',
+        '* CAPABILITY IMAP4rev1 SORT', 'TAG2 OK CAPABILITY completed',
+        '* OK [UIDVALIDITY 2]', 'TAG3 OK SELECT completed',
+    ]);
+    $mailbox = new ScriptedMailbox($first, $second);
+    $folder = new Folder($mailbox, 'INBOX');
+
+    expect($mailbox->capabilities()->supports('IDLE'))->toBeTrue();
+    expect($folder->select()->uidValidity())->toBe(1);
+
+    $first->disconnect();
+
+    expect($mailbox->selected($folder))->toBeFalse();
+    expect($mailbox->connected())->toBeFalse();
+    expect($mailbox->capabilities()->supports('SORT'))->toBeTrue();
+    expect($folder->select()->uidValidity())->toBe(2);
+    $second->disconnect();
 });
 
 test('connect uses XOAUTH2 for OAuth authentication', function () {
@@ -456,22 +483,80 @@ test('folders', function () {
     expect($folders[0]->attributes())->toBe(['\\HasNoChildren']);
 });
 
-test('inbox', function () {
-    $mailbox = Mailbox::make();
+test('inbox queries connect only when executed and skip the folder lookup', function () {
+    $connection = ImapConnection::fake([
+        '* OK Welcome', 'TAG1 OK LOGIN completed',
+        'TAG2 OK SELECT completed',
+        '* SEARCH 3 5', 'TAG3 OK SEARCH completed',
+    ]);
+    $mailbox = new ScriptedMailbox($connection);
 
-    $mailbox->connect(ImapConnection::fake([
-        '* OK Welcome to IMAP',
-        'TAG1 OK Logged in',
-        '* LIST (\\HasNoChildren) "/" "INBOX"',
-        'TAG2 OK LIST completed',
-    ]));
+    $inbox = $mailbox->inbox();
+    $query = $inbox->messages()->unseen();
 
-    $folder = $mailbox->inbox();
+    expect($inbox)->toBeInstanceOf(Folder::class);
+    expect($inbox->path())->toBe('INBOX');
+    expect($inbox->name())->toBe('INBOX');
+    expect($mailbox->connected())->toBeFalse();
 
-    expect($folder)->toBeInstanceOf(Folder::class);
+    expect($query->count())->toBe(2);
+    $connection->stream()->assertNotWritten('LIST');
+    $connection->stream()->assertWritten('TAG2 SELECT "INBOX"');
+    $connection->stream()->assertWritten('TAG3 UID SEARCH UNSEEN');
+    $connection->disconnect();
+});
 
-    expect($folder->path())->toBe('INBOX');
-    expect($folder->attributes())->toBe(['\\HasNoChildren']);
+test('the inbox loads its delimiter and attributes together on first access', function () {
+    $connection = ImapConnection::fake([
+        '* OK Welcome', 'TAG1 OK LOGIN completed',
+        '* LIST (\\HasChildren) "." "INBOX"', 'TAG2 OK LIST completed',
+    ]);
+    $mailbox = new ScriptedMailbox($connection);
+    $inbox = $mailbox->inbox();
+
+    expect($mailbox->connected())->toBeFalse();
+    expect($inbox->delimiter())->toBe('.');
+    expect($inbox->attributes())->toBe(['\\HasChildren']);
+    expect($inbox->toArray())->toBe([
+        'path' => 'INBOX',
+        'attributes' => ['\\HasChildren'],
+        'delimiter' => '.',
+    ]);
+    $connection->stream()->assertWritten('TAG2 LIST "" "INBOX"');
+    $connection->disconnect();
+});
+
+test('the inbox matches a server-listed inbox regardless of case', function () {
+    $connection = ImapConnection::fake([
+        '* OK Welcome', 'TAG1 OK LOGIN completed',
+        '* LIST () "/" "Inbox"', 'TAG2 OK LIST completed',
+        'TAG3 OK SELECT completed',
+    ]);
+    $mailbox = new ScriptedMailbox($connection);
+    $listed = $mailbox->folders()->findOrFail('INBOX');
+    $listed->select();
+
+    expect($mailbox->selected($mailbox->inbox()))->toBeTrue();
+    expect($mailbox->inbox()->is($listed))->toBeTrue();
+    expect((new Folder($mailbox, 'Archive'))->is(new Folder($mailbox, 'archive')))->toBeFalse();
+    $connection->disconnect();
+});
+
+test('an inbox can be serialized before loading its metadata', function () {
+    $inbox = unserialize(serialize(Mailbox::make()->inbox()));
+    $connection = ImapConnection::fake([
+        '* OK Welcome', 'TAG1 OK LOGIN completed',
+        '* LIST () "." "INBOX"', 'TAG2 OK LIST completed',
+    ]);
+    $inbox->mailbox()->connect($connection);
+
+    expect($inbox->jsonSerialize())->toBe([
+        'path' => 'INBOX',
+        'attributes' => [],
+        'delimiter' => '.',
+    ]);
+    expect($inbox->attributes())->toBe([]);
+    $connection->disconnect();
 });
 
 test('capabilities', function () {

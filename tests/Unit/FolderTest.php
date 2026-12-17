@@ -15,6 +15,34 @@ use DirectoryTree\ImapEngine\MessageInterface;
 use DirectoryTree\ImapEngine\MessageQuery;
 use Tests\Support\ScriptedMailbox;
 
+test('manually constructed folders use their default metadata without connecting', function () {
+    $mailbox = new ScriptedMailbox;
+    $folder = new Folder($mailbox, 'Archive/Receipts');
+
+    expect($folder->name())->toBe('Receipts');
+    expect($folder->attributes())->toBe([]);
+    expect($folder->delimiter())->toBe('/');
+    expect($mailbox->connected())->toBeFalse();
+});
+
+test('lazy folders load their metadata once using the original IMAP path', function () {
+    $connection = ImapConnection::fake([
+        '* OK Welcome', 'TAG1 OK LOGIN completed',
+        '* LIST (\\HasNoChildren) "." "Archive.&AMk-quipe &- RH"', 'TAG2 OK LIST completed',
+    ]);
+    $mailbox = new ScriptedMailbox($connection);
+    $folder = Folder::lazy($mailbox, 'Archive.&AMk-quipe &- RH');
+
+    expect($folder->path())->toBe('Archive.&AMk-quipe &- RH');
+    expect($mailbox->connected())->toBeFalse();
+
+    expect($folder->name())->toBe('Équipe & RH');
+    expect($folder->attributes())->toBe(['\\HasNoChildren']);
+    expect($folder->delimiter())->toBe('.');
+    $connection->stream()->assertWritten('TAG2 LIST "" "Archive.&AMk-quipe &- RH"');
+    $connection->disconnect();
+});
+
 test('cloning a folder opens an independent connection only when needed', function () {
     $original = ImapConnection::fake([
         '* OK Welcome', 'TAG1 OK LOGIN completed',
@@ -48,19 +76,20 @@ test('folder idle retrieves arrivals while events only delivers notifications', 
     $application = new FakeStream;
     $application->feed([
         '* OK Welcome', 'TAG1 OK LOGIN completed',
-        '* CAPABILITY IMAP4rev1 IDLE', 'TAG2 OK CAPABILITY completed',
-        '* OK [UIDVALIDITY 1]', '* OK [UIDNEXT 10]', 'TAG3 OK SELECT completed',
-        'TAG4 OK NOOP completed',
-        '* SEARCH 7 9', 'TAG5 OK SEARCH completed',
-        '* 2 FETCH (UID 7 FLAGS (\\Seen))', '* 3 FETCH (UID 9 FLAGS ())', 'TAG6 OK FETCH completed',
+        '* OK [UIDVALIDITY 1]', '* OK [UIDNEXT 10]', 'TAG2 OK SELECT completed',
+        'TAG3 OK NOOP completed',
+        '* SEARCH 7 9', 'TAG4 OK SEARCH completed',
+        '* 2 FETCH (UID 7 FLAGS (\\Seen))', '* 3 FETCH (UID 9 FLAGS ())', 'TAG5 OK FETCH completed',
+        '* BYE Logging out', 'TAG6 OK LOGOUT completed',
     ]);
     $watching = new FakeStream;
     $watching->feed([
         '* OK Welcome', 'TAG1 OK LOGIN completed',
-        '* 1 EXISTS', '* OK [UIDVALIDITY 1]', '* OK [UIDNEXT 7]', 'TAG2 OK SELECT completed',
+        '* CAPABILITY IMAP4rev1 IDLE', 'TAG2 OK CAPABILITY completed',
+        '* 1 EXISTS', '* OK [UIDVALIDITY 1]', '* OK [UIDNEXT 7]', 'TAG3 OK SELECT completed',
         '+ idling', '* 3 EXISTS',
     ]);
-    $mailbox = new ScriptedMailbox(new ImapConnection($application), new ImapConnection($watching));
+    $mailbox = new ScriptedMailbox(new ImapConnection($watching), new ImapConnection($application));
     $folder = new Folder($mailbox, 'Archive/&AMk-quipe &- RH');
     $received = [];
     $uids = [];
@@ -87,21 +116,22 @@ test('folder idle retrieves arrivals while events only delivers notifications', 
 
         expect($received)->toBe($retrieve ? [] : [FolderSelected::class, MessagesExist::class]);
         expect($uids)->toBe($retrieve ? [7, 9] : []);
-        expect($application->opened())->toBeTrue();
+        expect($application->opened())->toBe($retrieve);
         expect($watching->opened())->toBeFalse();
-        $watching->assertWritten('TAG2 SELECT "Archive/&AMk-quipe &- RH"');
+        $application->assertNotWritten('CAPABILITY');
+        $watching->assertWritten('TAG2 CAPABILITY');
+        $watching->assertWritten('TAG3 SELECT "Archive/&AMk-quipe &- RH"');
         $watching->assertNotWritten('LIST');
         if ($retrieve) {
-            $application->assertWritten('TAG3 SELECT "Archive/&AMk-quipe &- RH"');
+            $application->assertWritten('TAG2 SELECT "Archive/&AMk-quipe &- RH"');
             $application->assertWritten('UID FETCH');
             $application->assertWritten('SEEN');
         } else {
-            $application->assertNotWritten('UID FETCH');
+            $application->assertNotWritten('LOGIN');
         }
         $watching->assertNotWritten('FETCH');
         $watching->assertNotWritten('LOGOUT');
     } finally {
-        $mailbox->connection()->disconnect();
         $mailbox->disconnect();
     }
 })->with(['retrieve arrivals' => true, 'observe count only' => false]);
@@ -110,25 +140,27 @@ test('folder idle preserves or replaces the arrival cursor after reconnecting', 
     $application = new FakeStream;
     $application->feed([
         '* OK Welcome', 'TAG1 OK LOGIN completed',
-        '* CAPABILITY IMAP4rev1 IDLE', 'TAG2 OK CAPABILITY completed',
-        "* OK [UIDVALIDITY {$validity}]", 'TAG3 OK SELECT completed',
-        'TAG4 OK NOOP completed',
-        "* SEARCH {$expectedUid}", 'TAG5 OK SEARCH completed',
-        "* 2 FETCH (UID {$expectedUid} FLAGS ())", 'TAG6 OK FETCH completed',
+        "* OK [UIDVALIDITY {$validity}]", 'TAG2 OK SELECT completed',
+        'TAG3 OK NOOP completed',
+        "* SEARCH {$expectedUid}", 'TAG4 OK SEARCH completed',
+        "* 2 FETCH (UID {$expectedUid} FLAGS ())", 'TAG5 OK FETCH completed',
+        '* BYE Logging out', 'TAG6 OK LOGOUT completed',
     ]);
     $watching = new FakeStream;
     $watching->feed([
         '* OK Welcome', 'TAG1 OK LOGIN completed',
-        '* 1 EXISTS', '* OK [UIDVALIDITY 1]', '* OK [UIDNEXT 7]', 'TAG2 OK SELECT completed',
+        '* CAPABILITY IMAP4rev1 IDLE', 'TAG2 OK CAPABILITY completed',
+        '* 1 EXISTS', '* OK [UIDVALIDITY 1]', '* OK [UIDNEXT 7]', 'TAG3 OK SELECT completed',
         '+ idling', '* BYE Restarting',
     ]);
     $reconnected = new FakeStream;
     $reconnected->feed([
         '* OK Welcome', 'TAG1 OK LOGIN completed',
-        '* 2 EXISTS', "* OK [UIDVALIDITY {$validity}]", "* OK [UIDNEXT {$uidNext}]", 'TAG2 OK SELECT completed',
+        '* CAPABILITY IMAP4rev1 IDLE', 'TAG2 OK CAPABILITY completed',
+        '* 2 EXISTS', "* OK [UIDVALIDITY {$validity}]", "* OK [UIDNEXT {$uidNext}]", 'TAG3 OK SELECT completed',
         '+ idling', '* 3 EXISTS',
     ]);
-    $mailbox = new ScriptedMailbox(new ImapConnection($application), new ImapConnection($watching), new ImapConnection($reconnected));
+    $mailbox = new ScriptedMailbox(new ImapConnection($watching), new ImapConnection($reconnected), new ImapConnection($application));
     $folder = new Folder($mailbox, 'INBOX');
     $uids = [];
     $attempts = 0;
@@ -148,13 +180,36 @@ test('folder idle preserves or replaces the arrival cursor after reconnecting', 
         $watching->assertNotWritten('FETCH');
         $reconnected->assertNotWritten('FETCH');
     } finally {
-        $mailbox->connection()->disconnect();
         $mailbox->disconnect();
     }
 })->with([
     'same validity preserves the cursor' => [1, 10, 9],
     'changed validity replaces the cursor' => [2, 3, 3],
 ]);
+
+test('polling delivers messages without connecting the application mailbox', function () {
+    $polling = ImapConnection::fake([
+        '* OK Welcome', 'TAG1 OK LOGIN completed',
+        '* OK [UIDNEXT 2]', 'TAG2 OK SELECT completed',
+        '* OK [UIDNEXT 3]', 'TAG3 OK SELECT completed',
+        'TAG4 OK NOOP completed',
+        '* SEARCH 2', 'TAG5 OK SEARCH completed',
+        '* 2 FETCH (UID 2 FLAGS ())', 'TAG6 OK FETCH completed',
+        '* BYE Logging out', 'TAG7 OK LOGOUT completed',
+    ]);
+    $mailbox = new ScriptedMailbox($polling);
+    $received = [];
+
+    $mailbox->inbox()->poll(function (MessageInterface $message) use (&$received): bool {
+        $received[] = $message->uid();
+
+        return false;
+    }, frequency: 1);
+
+    expect($received)->toBe([2]);
+    expect($mailbox->connected())->toBeFalse();
+    expect($polling->connected())->toBeFalse();
+});
 
 test('folder polling propagates callback exceptions', function (string $exceptionClass) {
     $application = new FakeStream;
@@ -289,13 +344,11 @@ test('it returns quota data for the mailbox', function () {
     $mailbox->connect(ImapConnection::fake([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
-        '* LIST (\\HasNoChildren) "/" "INBOX"',
-        'TAG2 OK LIST completed',
         '* CAPABILITY IMAP4rev1 LITERAL+ UIDPLUS SORT IDLE MOVE QUOTA',
-        'TAG3 OK CAPABILITY completed',
+        'TAG2 OK CAPABILITY completed',
         '* QUOTA "INBOX" (STORAGE 54 512)',
         '* QUOTA "INBOX" (MESSAGE 12 1024)',
-        'TAG4 OK GETQUOTAROOT completed',
+        'TAG3 OK GETQUOTAROOT completed',
     ]));
 
     expect($mailbox->inbox()->quota())
@@ -323,11 +376,9 @@ test('it returns quota data for the mailbox when there are no quotas', function 
     $mailbox->connect(ImapConnection::fake([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
-        '* LIST (\\HasNoChildren) "/" "INBOX"',
-        'TAG2 OK LIST completed',
         '* CAPABILITY IMAP4rev1 LITERAL+ UIDPLUS SORT IDLE MOVE QUOTA',
-        'TAG3 OK CAPABILITY completed',
-        'TAG4 OK GETQUOTAROOT completed',
+        'TAG2 OK CAPABILITY completed',
+        'TAG3 OK GETQUOTAROOT completed',
     ]));
 
     expect($mailbox->inbox()->quota())->toBe([]);
@@ -342,15 +393,13 @@ test('it returns quota data for the mailbox when there are multiple resources', 
     $mailbox->connect(ImapConnection::fake([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
-        '* LIST (\\HasNoChildren) "/" "INBOX"',
-        'TAG2 OK LIST completed',
         '* CAPABILITY IMAP4rev1 LITERAL+ UIDPLUS SORT IDLE MOVE QUOTA',
-        'TAG3 OK CAPABILITY completed',
+        'TAG2 OK CAPABILITY completed',
         '* QUOTA "FOO" (STORAGE 54 512)',
         '* QUOTA "FOO" (MESSAGE 12 1024)',
         '* QUOTA "BAR" (STORAGE 10 1024)',
         '* QUOTA "BAR" (MESSAGE 5 1024)',
-        'TAG4 OK GETQUOTAROOT completed',
+        'TAG3 OK GETQUOTAROOT completed',
     ]));
 
     expect($mailbox->inbox()->quota())
@@ -388,13 +437,11 @@ test('it returns quota data for the mailbox when there are multiple resources in
     $mailbox->connect(ImapConnection::fake([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
-        '* LIST (\\HasNoChildren) "/" "INBOX"',
-        'TAG2 OK LIST completed',
         '* CAPABILITY IMAP4rev1 LITERAL+ UIDPLUS SORT IDLE MOVE QUOTA',
-        'TAG3 OK CAPABILITY completed',
+        'TAG2 OK CAPABILITY completed',
         '* QUOTA "FOO" (STORAGE 54 512 MESSAGE 12 1024)',
         '* QUOTA "BAR" (STORAGE 10 1024 MESSAGE 5 1024)',
-        'TAG4 OK GETQUOTAROOT completed',
+        'TAG3 OK GETQUOTAROOT completed',
     ]));
 
     expect($mailbox->inbox()->quota())
@@ -432,10 +479,8 @@ test('it throws an imap capability exception when inspecting quotas when the ima
     $mailbox->connect(ImapConnection::fake([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
-        '* LIST (\\HasNoChildren) "/" "INBOX"',
-        'TAG2 OK LIST completed',
         '* CAPABILITY IMAP4rev1 LITERAL+ UIDPLUS SORT IDLE MOVE',
-        'TAG3 OK CAPABILITY completed',
+        'TAG2 OK CAPABILITY completed',
     ]));
 
     $mailbox->inbox()->quota();

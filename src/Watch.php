@@ -57,6 +57,8 @@ class Watch
         $mailbox = $this->folder->mailbox();
 
         while (is_numeric($seconds = value($this->timeout)) && $seconds > 0) {
+            $mailbox->capabilities()->require('IDLE');
+
             if (! $mailbox->selected($this->folder)) {
                 yield new FolderSelected($this->folder->path(), $this->folder->select(true, ...$this->options));
             }

@@ -130,7 +130,7 @@ class Mailbox implements MailboxInterface
      */
     public function connection(): ConnectionInterface
     {
-        if (! $this->connection) {
+        if (! $this->connected()) {
             $this->connect();
         }
 
@@ -167,6 +167,8 @@ class Mailbox implements MailboxInterface
         if ($this->connected()) {
             return;
         }
+
+        $this->reset();
 
         $debug = $this->config('debug');
 
@@ -242,7 +244,7 @@ class Mailbox implements MailboxInterface
     {
         // "INBOX" is a special name reserved for the user's primary mailbox.
         // See: https://datatracker.ietf.org/doc/html/rfc9051#section-5.1
-        return $this->folders()->find('INBOX');
+        return Folder::lazy($this, 'INBOX');
     }
 
     /**
@@ -258,10 +260,12 @@ class Mailbox implements MailboxInterface
      */
     public function capabilities(): Capabilities
     {
+        $connection = $this->connection();
+
         return $this->capabilities ??= Capabilities::from(
             ...array_map(
                 fn (Token $token) => Capability::make($token->value),
-                $this->connection()->capability()->data()
+                $connection->capability()->data()
             )
         );
     }
@@ -363,7 +367,7 @@ class Mailbox implements MailboxInterface
      */
     public function selected(FolderInterface $folder): bool
     {
-        return $this->selection && $this->folder?->is($folder);
+        return $this->selection && $this->connected() && $this->folder?->is($folder);
     }
 
     /**

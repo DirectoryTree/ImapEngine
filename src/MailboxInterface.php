@@ -49,7 +49,7 @@ interface MailboxInterface
     public function disconnect(): void;
 
     /**
-     * Get the mailbox's inbox folder.
+     * Get the inbox without connecting. Its attributes and delimiter are loaded on demand.
      */
     public function inbox(): FolderInterface;
 
