@@ -22,6 +22,8 @@ use DirectoryTree\ImapEngine\Pagination\CursorPaginator;
 use DirectoryTree\ImapEngine\Pagination\LengthAwarePaginator;
 use DirectoryTree\ImapEngine\Support\Str;
 use Generator;
+use Illuminate\Container\Container;
+use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\ItemNotFoundException;
 use Illuminate\Support\LazyCollection;
@@ -162,15 +164,35 @@ class MessageQuery implements MessageQueryInterface
      */
     public function paginate(int $perPage = 5, $page = null, string $pageName = 'page'): LengthAwarePaginator
     {
-        if (is_null($page) && isset($_GET[$pageName]) && $_GET[$pageName] > 0) {
-            $this->page = intval($_GET[$pageName]);
-        } elseif ($page > 0) {
+        $page ??= $this->resolveCurrentPage($pageName);
+
+        if ($page > 0) {
             $this->page = (int) $page;
         }
 
         $this->limit = $perPage;
 
         return $this->get()->paginate($perPage, $this->page, $pageName, true);
+    }
+
+    /**
+     * Resolve the requested page from Laravel or a standalone PHP request.
+     */
+    protected function resolveCurrentPage(string $pageName): int
+    {
+        if (class_exists(Container::class) && ($app = Container::getInstance())->bound('request')) {
+            $request = $app->make('request');
+
+            if ($request instanceof Request) {
+                $page = $request->query($pageName);
+
+                return is_scalar($page) ? (int) $page : 0;
+            }
+        }
+
+        $page = $_GET[$pageName] ?? null;
+
+        return is_scalar($page) ? (int) $page : 0;
     }
 
     /**
