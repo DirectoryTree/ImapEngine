@@ -22,8 +22,7 @@ use DirectoryTree\ImapEngine\Pagination\CursorPaginator;
 use DirectoryTree\ImapEngine\Pagination\LengthAwarePaginator;
 use DirectoryTree\ImapEngine\Support\Str;
 use Generator;
-use Illuminate\Container\Container;
-use Illuminate\Http\Request;
+use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Collection;
 use Illuminate\Support\ItemNotFoundException;
 use Illuminate\Support\LazyCollection;
@@ -180,17 +179,9 @@ class MessageQuery implements MessageQueryInterface
      */
     protected function resolveCurrentPage(string $pageName): int
     {
-        if (class_exists(Container::class) && ($app = Container::getInstance())->bound('request')) {
-            $request = $app->make('request');
+        $query = class_exists(Paginator::class) ? Paginator::resolveQueryString($_GET) : $_GET;
 
-            if ($request instanceof Request) {
-                $page = $request->query($pageName);
-
-                return is_scalar($page) ? (int) $page : 0;
-            }
-        }
-
-        $page = $_GET[$pageName] ?? null;
+        $page = $query[$pageName] ?? null;
 
         return is_scalar($page) ? (int) $page : 0;
     }
