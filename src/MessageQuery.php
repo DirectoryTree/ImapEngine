@@ -18,7 +18,6 @@ use DirectoryTree\ImapEngine\Pagination\Cursor;
 use DirectoryTree\ImapEngine\Pagination\CursorPaginator;
 use DirectoryTree\ImapEngine\Pagination\LengthAwarePaginator;
 use DirectoryTree\ImapEngine\Support\Enum;
-use Generator;
 use Illuminate\Support\Collection;
 use Illuminate\Support\ItemNotFoundException;
 use Illuminate\Support\LazyCollection;
@@ -121,20 +120,6 @@ class MessageQuery implements MessageQueryInterface
     }
 
     /**
-     * Execute a callback over each message via a chunked query.
-     */
-    public function each(callable $callback, int $chunkSize = 10, int $startChunk = 1): void
-    {
-        $this->chunk(function (MessageCollection $messages) use ($callback) {
-            foreach ($messages as $key => $message) {
-                if ($callback($message, $key) === false) {
-                    return false;
-                }
-            }
-        }, $chunkSize, $startChunk);
-    }
-
-    /**
      * Execute a callback over each chunk of messages.
      */
     public function chunk(callable $callback, int $chunkSize = 10, int $startChunk = 1): void
@@ -142,7 +127,7 @@ class MessageQuery implements MessageQueryInterface
         $uids = $this->order($this->matchingUids());
         $total = $uids->count();
 
-        foreach ($this->chunkUids($uids, $chunkSize, $startChunk) as $page => $chunk) {
+        foreach ($this->chunks($uids, $chunkSize, $startChunk) as $page => $chunk) {
             $messages = $this->load($chunk);
 
             if ($messages->isEmpty()) {
@@ -165,7 +150,7 @@ class MessageQuery implements MessageQueryInterface
         return new LazyCollection(function () use ($chunkSize) {
             $uids = $this->order($this->matchingUids());
 
-            foreach ($this->chunkUids($uids, $chunkSize) as $chunk) {
+            foreach ($this->chunks($uids, $chunkSize) as $chunk) {
                 foreach ($this->load($chunk) as $message) {
                     yield $message;
                 }
@@ -398,22 +383,6 @@ class MessageQuery implements MessageQueryInterface
     protected function pageUids(Collection $uids): Collection
     {
         return $this->order($uids)->forPage($this->page, $this->limit);
-    }
-
-    /**
-     * Yield each page of UIDs in their existing order.
-     *
-     * @param  Collection<array-key, string|int>  $uids
-     * @return Generator<int, Collection<array-key, string|int>>
-     */
-    protected function chunkUids(Collection $uids, int $chunkSize, int $startChunk = 1): Generator
-    {
-        $chunkSize = max($chunkSize, 1);
-        $totalChunks = (int) ceil($uids->count() / $chunkSize);
-
-        for ($page = max($startChunk, 1); $page <= $totalChunks; $page++) {
-            yield $page => $uids->forPage($page, $chunkSize);
-        }
     }
 
     /**

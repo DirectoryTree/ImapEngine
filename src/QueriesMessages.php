@@ -2,6 +2,7 @@
 
 namespace DirectoryTree\ImapEngine;
 
+use DirectoryTree\ImapEngine\Collections\MessageCollection;
 use DirectoryTree\ImapEngine\Connection\CompiledSearch;
 use DirectoryTree\ImapEngine\Connection\ImapQueryBuilder;
 use DirectoryTree\ImapEngine\Enums\ImapSortKey;
@@ -11,6 +12,7 @@ use DirectoryTree\ImapEngine\MessageData\FetchItemInterface;
 use DirectoryTree\ImapEngine\Support\Enum;
 use DirectoryTree\ImapEngine\Support\ForwardsCalls;
 use Generator;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Traits\Conditionable;
 
 trait QueriesMessages
@@ -214,6 +216,22 @@ trait QueriesMessages
     /**
      * {@inheritDoc}
      */
+    public function each(callable $callback, int $chunkSize = 10, int $startChunk = 1): void
+    {
+        $this->chunk(function (MessageCollection $messages) use ($callback): bool {
+            foreach ($messages as $key => $message) {
+                if ($callback($message, $key) === false) {
+                    return false;
+                }
+            }
+
+            return true;
+        }, $chunkSize, $startChunk);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
     public function exists(): bool
     {
         return $this->count() > 0;
@@ -233,6 +251,24 @@ trait QueriesMessages
     public function sole(): MessageInterface
     {
         return $this->lazy(2)->sole();
+    }
+
+    /**
+     * Yield chunks of UIDs or messages in query order, starting at the given page.
+     *
+     * @template TCollection of Collection
+     *
+     * @param  TCollection  $items
+     * @return Generator<int, TCollection>
+     */
+    protected function chunks(Collection $items, int $chunkSize, int $startChunk = 1): Generator
+    {
+        $chunkSize = max($chunkSize, 1);
+        $totalChunks = (int) ceil($items->count() / $chunkSize);
+
+        for ($page = max($startChunk, 1); $page <= $totalChunks; $page++) {
+            yield $page => $items->forPage($page, $chunkSize);
+        }
     }
 
     /**

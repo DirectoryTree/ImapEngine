@@ -2,6 +2,7 @@
 
 use DirectoryTree\ImapEngine\BodyStructureCollection;
 use DirectoryTree\ImapEngine\Collections\MessageCollection;
+use DirectoryTree\ImapEngine\Enums\ImapFlag;
 use DirectoryTree\ImapEngine\Enums\ImapIdentifier;
 use DirectoryTree\ImapEngine\Enums\ImapSortKey;
 use DirectoryTree\ImapEngine\Enums\SortDirection;
@@ -227,6 +228,19 @@ test('it auto-increments uid when appending messages', function () {
     expect($query->count())->toBe(3);
 });
 
+test('appending a message stores its flags as strings', function (mixed $flags, array $expected): void {
+    $folder = new FakeFolder('INBOX');
+
+    $result = $folder->messages()->append('Hello world', $flags);
+
+    expect($folder->messages()->findOrFail($result->uid())->flags())->toBe($expected);
+})->with([
+    'no flags' => [null, []],
+    'single enum' => [ImapFlag::Seen, ['\\Seen']],
+    'single string' => ['\\Seen', ['\\Seen']],
+    'mixed flags' => [[ImapFlag::Flagged, 'custom'], ['\\Flagged', 'custom']],
+]);
+
 test('it continues auto-incrementing from last message uid', function () {
     $folder = new FakeFolder('INBOX', messages: new MessageCollection([
         new FakeMessage(5),
@@ -364,6 +378,44 @@ test('each breaks when callback returns false', function () {
 
     // Should process messages 5, 4, and 3, then break
     expect($processedUids)->toBe([5, 4, 3]);
+});
+
+test('chunk resumes in query order and retains the full message count', function (): void {
+    $folder = new FakeFolder('INBOX', messages: new MessageCollection([
+        new FakeMessage(50),
+        new FakeMessage(2),
+        new FakeMessage(100),
+        new FakeMessage(1),
+        new FakeMessage(10),
+    ]));
+
+    $chunks = [];
+
+    $folder->messages()->orderByUid()->chunk(function (MessageCollection $messages, int $page) use (&$chunks): void {
+        $chunks[$page] = $messages->map->uid()->all();
+
+        expect($messages->total())->toBe(5);
+    }, chunkSize: 2, startChunk: 2);
+
+    expect($chunks)->toBe([2 => [10, 50], 3 => [100]]);
+});
+
+test('each skips earlier chunks and restarts the index within each chunk', function (): void {
+    $folder = new FakeFolder('INBOX', messages: new MessageCollection([
+        new FakeMessage(1),
+        new FakeMessage(2),
+        new FakeMessage(3),
+        new FakeMessage(4),
+        new FakeMessage(5),
+    ]));
+
+    $processed = [];
+
+    $folder->messages()->each(function (FakeMessage $message, int $key) use (&$processed): void {
+        $processed[] = [$key, $message->uid()];
+    }, chunkSize: 2, startChunk: 2);
+
+    expect($processed)->toBe([[0, 3], [1, 2], [0, 1]]);
 });
 
 test('chunk breaks when callback returns false', function () {

@@ -20,6 +20,7 @@ use DirectoryTree\ImapEngine\Pagination\Cursor;
 use DirectoryTree\ImapEngine\Pagination\CursorPaginator;
 use DirectoryTree\ImapEngine\Pagination\LengthAwarePaginator;
 use DirectoryTree\ImapEngine\QueriesMessages;
+use DirectoryTree\ImapEngine\Support\Enum;
 use DirectoryTree\ImapEngine\Support\SequenceSet;
 use DirectoryTree\ImapEngine\UidOrder;
 use DirectoryTree\ImapEngine\Vanished;
@@ -160,7 +161,7 @@ class FakeMessageQuery implements MessageQueryInterface
         $uid = $this->folder->nextUid();
 
         $this->folder->addMessage(
-            new FakeMessage($uid, $flags === null ? [] : $flags, $message)
+            new FakeMessage($uid, (array) Enum::values($flags), $message)
         );
 
         return new AppendResult(uid: $uid);
@@ -207,37 +208,18 @@ class FakeMessageQuery implements MessageQueryInterface
     /**
      * {@inheritDoc}
      */
-    public function each(callable $callback, int $chunkSize = 10, int $startChunk = 1): void
-    {
-        $this->chunk(function (MessageCollection $messages) use ($callback) {
-            foreach ($messages as $key => $message) {
-                if ($callback($message, $key) === false) {
-                    return false;
-                }
-            }
-        }, $chunkSize, $startChunk);
-    }
-
-    /**
-     * {@inheritDoc}
-     */
     public function chunk(callable $callback, int $chunkSize = 10, int $startChunk = 1): void
     {
-        $page = $startChunk;
+        $messages = $this->get();
+        $total = $messages->count();
 
-        foreach ($this->get()->chunk($chunkSize) as $chunk) {
-            if ($page < $startChunk) {
-                $page++;
+        foreach ($this->chunks($messages, $chunkSize, $startChunk) as $page => $chunk) {
+            $chunk = $chunk->values();
+            $chunk->total($total);
 
-                continue;
-            }
-
-            // If the callback returns false, break out.
             if ($callback($chunk, $page) === false) {
                 break;
             }
-
-            $page++;
         }
     }
 
