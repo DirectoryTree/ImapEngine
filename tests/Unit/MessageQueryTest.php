@@ -136,6 +136,49 @@ test('sole throws after finding two matching messages', function () {
     $stream->assertNotWritten('UID FETCH');
 });
 
+test('find fetches the requested attributes by uid in one command', function (): void {
+    $connection = ImapConnection::fake([
+        '* OK Welcome', 'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
+        '* 1 FETCH (UID 41 FLAGS () RFC822.SIZE 100)',
+        '* 2 FETCH (UID 42 FLAGS (\\Seen) RFC822.SIZE 200)',
+        'TAG3 OK FETCH completed',
+    ]);
+
+    $mailbox = new Mailbox;
+    $mailbox->connect($connection);
+    $folder = new Folder($mailbox, 'INBOX');
+
+    $message = $folder->messages()->with(MessageData::flags(), MessageData::size())->find(42);
+
+    expect($message->uid())->toBe(42);
+    expect($message->flags())->toBe(['\\Seen']);
+    expect($message->size())->toBe(200);
+    $connection->stream()->assertWritten('TAG3 UID FETCH 42 (FLAGS RFC822.SIZE)');
+    $connection->stream()->assertNotWritten('FETCH');
+});
+
+test('find or fail refreshes the selected folder and throws when the requested uid is missing', function (): void {
+    $connection = ImapConnection::fake([
+        '* OK Welcome', 'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
+        'TAG3 OK NOOP completed',
+        'TAG4 OK FETCH completed',
+    ]);
+
+    $mailbox = new Mailbox;
+    $mailbox->connect($connection);
+    $folder = new Folder($mailbox, 'INBOX');
+    $folder->select();
+
+    $query = $folder->messages()->with(MessageData::flags());
+
+    expect(fn (): MessageInterface => $query->findOrFail(42))->toThrow(ItemNotFoundException::class);
+    $connection->stream()->assertWritten('TAG3 NOOP');
+    $connection->stream()->assertWritten('TAG4 UID FETCH 42 (FLAGS)');
+    $connection->stream()->assertNotWritten('FETCH');
+});
+
 test('find resolves the uid from fetched attributes regardless of their order', function () {
     $stream = new FakeStream;
     $stream->open();

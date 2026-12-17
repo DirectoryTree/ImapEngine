@@ -111,7 +111,7 @@ class FakeMessageQuery implements MessageQueryInterface
      */
     protected function fetchedData(FakeMessage $message): FetchedMessageData
     {
-        $items = $this->fetchItems ?: [MessageData::flags()];
+        $items = $this->items ?: [MessageData::flags()];
 
         $items[] = MessageData::modSequence();
 

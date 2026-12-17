@@ -37,7 +37,7 @@ trait QueriesMessages
      *
      * @var array<string, FetchItemInterface>
      */
-    protected array $fetchItems = [];
+    protected array $items = [];
 
     /**
      * The message ordering strategy.
@@ -140,7 +140,7 @@ trait QueriesMessages
     public function with(FetchItemInterface ...$items): static
     {
         foreach ($items as $item) {
-            $this->fetchItems[$item->key()] = $item;
+            $this->items[$item->key()] = $item;
         }
 
         return $this;
@@ -152,7 +152,7 @@ trait QueriesMessages
     public function without(FetchItemInterface ...$items): static
     {
         foreach ($items as $item) {
-            unset($this->fetchItems[$item->key()]);
+            unset($this->items[$item->key()]);
         }
 
         return $this;
@@ -163,7 +163,7 @@ trait QueriesMessages
      */
     public function only(FetchItemInterface ...$items): static
     {
-        $this->fetchItems = [];
+        $this->items = [];
 
         return $this->with(...$items);
     }
