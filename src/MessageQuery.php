@@ -434,7 +434,7 @@ class MessageQuery implements MessageQueryInterface
                 continue;
             }
 
-            $messages->push($responses[$uid]->toMessage($this->folder));
+            $messages->push(new Message($this->folder, $responses[$uid]));
         }
 
         return $messages;

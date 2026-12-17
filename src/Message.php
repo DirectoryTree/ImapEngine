@@ -12,6 +12,7 @@ use DirectoryTree\ImapEngine\Support\Enum;
 use Illuminate\Contracts\Support\Arrayable;
 use InvalidArgumentException;
 use JsonSerializable;
+use LogicException;
 use ZBateson\MailMimeParser\Header\DateHeader;
 use ZBateson\MailMimeParser\Header\HeaderConsts;
 use ZBateson\MailMimeParser\Header\IHeader;
@@ -30,12 +31,16 @@ class Message implements Arrayable, JsonSerializable, MessageInterface
     protected ?BodyStructureCollection $bodyStructure = null;
 
     /**
-     * Constructor.
+     * Create a message from the data fetched for a folder.
+     *
+     * @throws LogicException When the UID was not fetched.
      */
     public function __construct(
         protected FolderInterface $folder,
         protected FetchedMessageData $data,
-    ) {}
+    ) {
+        $data->uid();
+    }
 
     /**
      * Get the names of properties that should be serialized.

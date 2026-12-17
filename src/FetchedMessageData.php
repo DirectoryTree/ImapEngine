@@ -195,16 +195,6 @@ class FetchedMessageData implements Arrayable
     }
 
     /**
-     * Create a message for the given folder.
-     */
-    public function toMessage(FolderInterface $folder): Message
-    {
-        $this->uid();
-
-        return new Message($folder, $this);
-    }
-
-    /**
      * Resolve the response key for a fetch item or attribute name.
      */
     protected function normalizeKey(FetchItemInterface|string $key): string

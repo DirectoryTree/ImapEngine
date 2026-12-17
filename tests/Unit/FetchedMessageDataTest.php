@@ -25,7 +25,7 @@ test('it creates a message from fetch response data', function () {
     expect($response)->toBeInstanceOf(UntaggedResponse::class);
 
     $data = FetchedMessageData::fromResponse($response);
-    $message = $data->toMessage(new Folder(new Mailbox, 'INBOX'));
+    $message = new Message(new Folder(new Mailbox, 'INBOX'), $data);
 
     expect($data->sequenceNumber())->toBe(5);
     expect($data->uid())->toBe(42);
@@ -185,14 +185,14 @@ test('it compares message content using only the headers and text body', functio
     expect($data->hasSameContentAs($data->merge(['BODY[TEXT]' => ''])))->toBeFalse();
 });
 
-test('message conversion and serialization retain all fetched attributes', function () {
+test('messages retain all fetched attributes through serialization', function () {
     $stream = new FakeStream;
     $stream->open();
     $stream->feed('* 1 FETCH (UID 7 FLAGS () BODY[1.2] "content" EMAILID (M123) THREADID NIL BODYSTRUCTURE ("text" "plain" NIL NIL NIL "7bit" 7 1))');
 
     $response = (new ImapParser(new ImapTokenizer($stream)))->next();
     $data = FetchedMessageData::fromResponse($response);
-    $message = $data->toMessage(new Folder(new Mailbox, 'INBOX'));
+    $message = new Message(new Folder(new Mailbox, 'INBOX'), $data);
     $restored = unserialize(serialize($message));
 
     expect($message->data())->toBe($data);
@@ -347,7 +347,9 @@ test('sequence-number fetch data without a uid remains readable but cannot becom
 
     expect($data->sequenceNumber())->toBe(5);
     expect($data->flags())->toBe(['\\Seen']);
-    expect(fn () => $data->uid())->toThrow(LogicException::class, 'The message UID was not fetched.');
-    expect(fn () => $data->toMessage(new Folder(new Mailbox, 'INBOX')))->toThrow(LogicException::class);
+    expect(fn (): int => $data->uid())->toThrow(LogicException::class, 'The message UID was not fetched.');
+    expect(fn (): Message => new Message(new Folder(new Mailbox, 'INBOX'), $data))
+        ->toThrow(LogicException::class, 'The message UID was not fetched.');
+
     $connection->disconnect();
 });
