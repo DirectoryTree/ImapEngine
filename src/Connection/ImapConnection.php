@@ -241,7 +241,13 @@ class ImapConnection implements ConnectionInterface
 
                 $this->send('AUTHENTICATE', [$mechanism->value, Str::credentials($user, $token)], $tag);
 
-                break;
+                return $this->assertTaggedResponse($tag, function (Response $response) {
+                    // Acknowledge the XOAUTH2 error challenge so the
+                    // server can return the authentication failure.
+                    if ($response instanceof ContinuationResponse) {
+                        $this->write('');
+                    }
+                });
 
             case ImapAuthMechanism::External:
                 if (empty($this->stream->meta()['crypto']['protocol'])) {
@@ -254,13 +260,11 @@ class ImapConnection implements ConnectionInterface
 
                 $this->write(base64_encode($user));
 
-                break;
+                return $this->assertTaggedResponse($tag);
 
             default:
                 throw new LogicException("Unhandled IMAP authentication mechanism [{$mechanism->value}].");
         }
-
-        return $this->assertTaggedResponse($tag);
     }
 
     /**
@@ -790,14 +794,20 @@ class ImapConnection implements ConnectionInterface
 
     /**
      * Assert the next response is a successful tagged response.
+     *
+     * @param  (callable(Response): void)|null  $callback
      */
-    protected function assertTaggedResponse(string $tag): TaggedResponse
+    protected function assertTaggedResponse(string $tag, ?callable $callback = null): TaggedResponse
     {
         /** @var TaggedResponse $response */
         $response = $this->assertNextResponse(
-            fn (Response $response) => (
-                $response instanceof TaggedResponse && $response->tag()->is($tag)
-            ),
+            function (Response $response) use ($tag, $callback) {
+                if ($callback) {
+                    $callback($response);
+                }
+
+                return $response instanceof TaggedResponse && $response->tag()->is($tag);
+            },
             fn (TaggedResponse $response) => (
                 $response->successful()
             ),
