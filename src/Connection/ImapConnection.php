@@ -242,8 +242,8 @@ class ImapConnection implements ConnectionInterface
                 $this->send('AUTHENTICATE', [$mechanism->value, Str::credentials($user, $token)], $tag);
 
                 return $this->assertTaggedResponse($tag, function (Response $response) {
-                    // Acknowledge the XOAUTH2 error challenge so the server
-                    // can return the authentication failure.
+                    // Acknowledge the XOAUTH2 error challenge so the 
+                    // server can return the authentication failure.
                     if ($response instanceof ContinuationResponse) {
                         $this->write('');
                     }
