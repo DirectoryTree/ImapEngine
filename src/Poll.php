@@ -3,8 +3,8 @@
 namespace DirectoryTree\ImapEngine;
 
 use Closure;
-use DirectoryTree\ImapEngine\Exceptions\Exception;
-use DirectoryTree\ImapEngine\Exceptions\ImapConnectionClosedException;
+use DirectoryTree\Imap\Exceptions\Exception;
+use DirectoryTree\Imap\Exceptions\ImapConnectionClosedException;
 use Generator;
 
 class Poll

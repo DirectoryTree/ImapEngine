@@ -1,9 +1,9 @@
 <?php
 
-use DirectoryTree\ImapEngine\Connection\ImapConnection;
-use DirectoryTree\ImapEngine\Connection\Streams\FakeStream;
-use DirectoryTree\ImapEngine\Exceptions\Exception;
-use DirectoryTree\ImapEngine\Exceptions\ImapConnectionClosedException;
+use DirectoryTree\Imap\Connection\ImapConnection;
+use DirectoryTree\Imap\Connection\Streams\FakeStream;
+use DirectoryTree\Imap\Exceptions\Exception;
+use DirectoryTree\Imap\Exceptions\ImapConnectionClosedException;
 use DirectoryTree\ImapEngine\Folder;
 use DirectoryTree\ImapEngine\MessageInterface;
 use DirectoryTree\ImapEngine\MessageQueryInterface;

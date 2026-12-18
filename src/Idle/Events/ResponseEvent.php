@@ -2,7 +2,7 @@
 
 namespace DirectoryTree\ImapEngine\Idle\Events;
 
-use DirectoryTree\ImapEngine\Connection\Responses\UntaggedResponse;
+use DirectoryTree\Imap\Connection\Responses\UntaggedResponse;
 
 abstract class ResponseEvent implements EventInterface
 {

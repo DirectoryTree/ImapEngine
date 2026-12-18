@@ -1,9 +1,9 @@
 <?php
 
-use DirectoryTree\ImapEngine\FetchedMessageData;
-use DirectoryTree\ImapEngine\Selection\CondStore;
-use DirectoryTree\ImapEngine\Selection\QuickResync;
-use DirectoryTree\ImapEngine\Store\UnchangedSince;
+use DirectoryTree\Imap\FetchedMessageData;
+use DirectoryTree\Imap\Selection\CondStore;
+use DirectoryTree\Imap\Selection\QuickResync;
+use DirectoryTree\Imap\Store\UnchangedSince;
 
 beforeEach(function () {
     $capabilities = mailbox()->capabilities();

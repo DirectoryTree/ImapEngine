@@ -4,6 +4,7 @@ namespace DirectoryTree\ImapEngine;
 
 use BackedEnum;
 use BadMethodCallException;
+use DirectoryTree\Imap\FetchedMessageData;
 
 class FileMessage implements MessageInterface
 {

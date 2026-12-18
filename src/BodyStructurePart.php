@@ -2,9 +2,9 @@
 
 namespace DirectoryTree\ImapEngine;
 
-use DirectoryTree\ImapEngine\Connection\Responses\Data\ListData;
-use DirectoryTree\ImapEngine\Connection\Tokens\Nil;
-use DirectoryTree\ImapEngine\Connection\Tokens\Token;
+use DirectoryTree\Imap\Connection\Responses\Data\ListData;
+use DirectoryTree\Imap\Connection\Tokens\Nil;
+use DirectoryTree\Imap\Connection\Tokens\Token;
 use DirectoryTree\ImapEngine\Support\MimeParameterParser;
 use DirectoryTree\ImapEngine\Support\Str;
 use Illuminate\Contracts\Support\Arrayable;

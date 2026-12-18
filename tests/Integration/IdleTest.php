@@ -1,8 +1,8 @@
 <?php
 
-use DirectoryTree\ImapEngine\Connection\ImapConnection;
-use DirectoryTree\ImapEngine\Connection\Streams\ImapStream;
-use DirectoryTree\ImapEngine\Exceptions\ImapConnectionTimedOutException;
+use DirectoryTree\Imap\Connection\ImapConnection;
+use DirectoryTree\Imap\Connection\Streams\ImapStream;
+use DirectoryTree\Imap\Exceptions\ImapConnectionTimedOutException;
 use DirectoryTree\ImapEngine\Folder;
 use DirectoryTree\ImapEngine\Idle\Events\EventInterface;
 use DirectoryTree\ImapEngine\Idle\Events\FolderSelected;

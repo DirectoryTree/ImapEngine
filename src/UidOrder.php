@@ -2,7 +2,7 @@
 
 namespace DirectoryTree\ImapEngine;
 
-use DirectoryTree\ImapEngine\Enums\SortDirection;
+use DirectoryTree\Imap\Enums\SortDirection;
 
 class UidOrder
 {

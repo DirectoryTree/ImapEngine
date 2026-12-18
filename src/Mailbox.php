@@ -2,17 +2,20 @@
 
 namespace DirectoryTree\ImapEngine;
 
-use DirectoryTree\ImapEngine\Collections\ResponseCollection;
-use DirectoryTree\ImapEngine\Connection\ConnectionInterface;
-use DirectoryTree\ImapEngine\Connection\ImapConnection;
-use DirectoryTree\ImapEngine\Connection\Loggers\EchoLogger;
-use DirectoryTree\ImapEngine\Connection\Loggers\FileLogger;
-use DirectoryTree\ImapEngine\Connection\Streams\ImapStream;
-use DirectoryTree\ImapEngine\Connection\Tokens\Token;
-use DirectoryTree\ImapEngine\Exceptions\ImapCapabilityException;
-use DirectoryTree\ImapEngine\Selection\OptionInterface;
-use DirectoryTree\ImapEngine\Selection\RequiresEnablementInterface;
-use DirectoryTree\ImapEngine\Selection\Result;
+use DirectoryTree\Imap\Authentication;
+use DirectoryTree\Imap\Capabilities;
+use DirectoryTree\Imap\Capability;
+use DirectoryTree\Imap\Collections\ResponseCollection;
+use DirectoryTree\Imap\Connection\ConnectionInterface;
+use DirectoryTree\Imap\Connection\ImapConnection;
+use DirectoryTree\Imap\Connection\Loggers\EchoLogger;
+use DirectoryTree\Imap\Connection\Loggers\FileLogger;
+use DirectoryTree\Imap\Connection\Streams\ImapStream;
+use DirectoryTree\Imap\Connection\Tokens\Token;
+use DirectoryTree\Imap\Exceptions\ImapCapabilityException;
+use DirectoryTree\Imap\Selection\OptionInterface;
+use DirectoryTree\Imap\Selection\RequiresEnablementInterface;
+use DirectoryTree\Imap\Selection\Result;
 use Exception;
 use InvalidArgumentException;
 use SensitiveParameter;
@@ -276,23 +279,7 @@ class Mailbox implements MailboxInterface
     public function enable(string ...$capabilities): ResponseCollection
     {
         $current = $this->capabilities();
-
-        $requested = Capabilities::from(
-            ...array_map(fn (string $capability) => Capability::make($capability), $capabilities)
-        );
-
-        foreach ($requested->all() as $capability) {
-            if (! $current->has($capability)) {
-                throw new ImapCapabilityException(
-                    "Unable to enable capability [$capability]. IMAP server does not support it."
-                );
-            }
-        }
-
-        $requested = array_values(array_filter(
-            $requested->all(),
-            fn (string $capability) => ! $current->enabled($capability),
-        ));
+        $requested = $current->toEnable(...$capabilities);
 
         if (empty($requested)) {
             return new ResponseCollection;

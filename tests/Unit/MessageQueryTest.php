@@ -1,25 +1,18 @@
 <?php
 
+use DirectoryTree\Imap\Connection\ImapConnection;
+use DirectoryTree\Imap\Connection\Streams\FakeStream;
+use DirectoryTree\Imap\Enums\ImapIdentifier;
+use DirectoryTree\Imap\Enums\ImapSortKey;
+use DirectoryTree\Imap\Enums\SortDirection;
+use DirectoryTree\Imap\Exceptions\ImapCapabilityException;
+use DirectoryTree\Imap\Exceptions\ImapCommandException;
 use DirectoryTree\ImapEngine\Collections\MessageCollection;
 use DirectoryTree\ImapEngine\Connection\CompiledSearch;
-use DirectoryTree\ImapEngine\Connection\ImapConnection;
 use DirectoryTree\ImapEngine\Connection\ImapQueryBuilder;
-use DirectoryTree\ImapEngine\Connection\Responses\Data\ListData;
-use DirectoryTree\ImapEngine\Connection\Responses\Data\ResponseCodeData;
-use DirectoryTree\ImapEngine\Connection\Responses\UntaggedResponse;
-use DirectoryTree\ImapEngine\Connection\Streams\FakeStream;
-use DirectoryTree\ImapEngine\Connection\Tokens\Atom;
-use DirectoryTree\ImapEngine\Connection\Tokens\Literal;
-use DirectoryTree\ImapEngine\Connection\Tokens\Number;
 use DirectoryTree\ImapEngine\Connection\Wheres\BasicWhere;
 use DirectoryTree\ImapEngine\Connection\Wheres\NestedWhere;
 use DirectoryTree\ImapEngine\Enums\ImapFlag;
-use DirectoryTree\ImapEngine\Enums\ImapIdentifier;
-use DirectoryTree\ImapEngine\Enums\ImapSortKey;
-use DirectoryTree\ImapEngine\Enums\SortDirection;
-use DirectoryTree\ImapEngine\Exceptions\ImapCapabilityException;
-use DirectoryTree\ImapEngine\Exceptions\ImapCommandException;
-use DirectoryTree\ImapEngine\FetchedMessageData;
 use DirectoryTree\ImapEngine\Folder;
 use DirectoryTree\ImapEngine\Mailbox;
 use DirectoryTree\ImapEngine\MessageData;
@@ -2126,34 +2119,4 @@ test('fetch does not confuse nested or quoted values with field names', function
     expect($message->size())->toBe(100);
     expect($message->head())->toBe('header');
     expect($message->body())->toBe('body');
-});
-
-test('fetch extracts fields without stringifying literals or nested lists', function () {
-    $literal = new class('message body') extends Literal
-    {
-        public function __toString(): string
-        {
-            throw new RuntimeException('Literal contents should not be stringified during field extraction.');
-        }
-    };
-
-    $nested = new class([new Atom('UID'), new Number('99')]) extends ListData
-    {
-        public function __toString(): string
-        {
-            throw new RuntimeException('Nested lists should not be stringified during field extraction.');
-        }
-    };
-
-    $message = FetchedMessageData::fromResponse(new UntaggedResponse([
-        new Atom('*'), new Number('1'), new Atom('FETCH'),
-        new ListData([
-            new Atom('X-EXTENSION'), $nested,
-            new Atom('BODY'), new ResponseCodeData([new Atom('TEXT')]), $literal,
-            new Atom('UID'), new Number('42'),
-        ]),
-    ]));
-
-    expect($message->uid())->toBe(42);
-    expect($message->body())->toBe('message body');
 });

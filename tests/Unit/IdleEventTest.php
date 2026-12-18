@@ -1,12 +1,13 @@
 <?php
 
+use DirectoryTree\Imap\Connection\ImapParser;
+use DirectoryTree\Imap\Connection\ImapTokenizer;
+use DirectoryTree\Imap\Connection\Responses\UntaggedResponse;
+use DirectoryTree\Imap\Connection\Streams\FakeStream;
+use DirectoryTree\Imap\Connection\Tokens\Atom;
+use DirectoryTree\Imap\Connection\Tokens\Number;
+use DirectoryTree\Imap\Selection\Result;
 use DirectoryTree\ImapEngine\Collections\MessageCollection;
-use DirectoryTree\ImapEngine\Connection\ImapParser;
-use DirectoryTree\ImapEngine\Connection\ImapTokenizer;
-use DirectoryTree\ImapEngine\Connection\Responses\UntaggedResponse;
-use DirectoryTree\ImapEngine\Connection\Streams\FakeStream;
-use DirectoryTree\ImapEngine\Connection\Tokens\Atom;
-use DirectoryTree\ImapEngine\Connection\Tokens\Number;
 use DirectoryTree\ImapEngine\Folder;
 use DirectoryTree\ImapEngine\Idle\Events\EventInterface;
 use DirectoryTree\ImapEngine\Idle\Events\FolderSelected;
@@ -20,7 +21,6 @@ use DirectoryTree\ImapEngine\Mailbox;
 use DirectoryTree\ImapEngine\MessageData;
 use DirectoryTree\ImapEngine\MessageInterface;
 use DirectoryTree\ImapEngine\MessageQueryInterface;
-use DirectoryTree\ImapEngine\Selection\Result;
 use DirectoryTree\ImapEngine\Testing\FakeFolder;
 use DirectoryTree\ImapEngine\Testing\FakeMessage;
 use DirectoryTree\ImapEngine\Watch;

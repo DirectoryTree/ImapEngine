@@ -2,7 +2,7 @@
 
 namespace Tests\Support;
 
-use DirectoryTree\ImapEngine\Connection\ConnectionInterface;
+use DirectoryTree\Imap\Connection\ConnectionInterface;
 use DirectoryTree\ImapEngine\Mailbox;
 use Illuminate\Support\Collection;
 use LogicException;

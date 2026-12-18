@@ -2,6 +2,7 @@
 
 namespace DirectoryTree\ImapEngine\MessageData;
 
+use DirectoryTree\Imap\MessageData\FetchItemInterface;
 use InvalidArgumentException;
 
 class Body implements FetchItemInterface

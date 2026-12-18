@@ -2,6 +2,8 @@
 
 namespace DirectoryTree\ImapEngine\MessageData;
 
+use DirectoryTree\Imap\MessageData\FetchItemInterface;
+
 enum Attribute: string implements FetchItemInterface
 {
     case Flags = 'FLAGS';

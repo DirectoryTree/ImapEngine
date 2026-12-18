@@ -3,7 +3,7 @@
 namespace Tests\Support;
 
 use Closure;
-use DirectoryTree\ImapEngine\Connection\Loggers\LoggerInterface;
+use DirectoryTree\Imap\Connection\Loggers\LoggerInterface;
 
 class IdleAcknowledgementLogger implements LoggerInterface
 {

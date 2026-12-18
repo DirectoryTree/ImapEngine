@@ -2,10 +2,10 @@
 
 namespace Tests\Support;
 
+use DirectoryTree\Imap\Selection\OptionInterface;
 use DirectoryTree\ImapEngine\Folder;
 use DirectoryTree\ImapEngine\Idle\Events\EventInterface;
 use DirectoryTree\ImapEngine\Mailbox;
-use DirectoryTree\ImapEngine\Selection\OptionInterface;
 
 class ScriptedFolder extends Folder
 {

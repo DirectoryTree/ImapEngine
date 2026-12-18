@@ -4,16 +4,19 @@ namespace DirectoryTree\ImapEngine;
 
 use BackedEnum;
 use DateTimeInterface;
+use DirectoryTree\Imap\AppendResult;
+use DirectoryTree\Imap\Enums\ImapIdentifier;
+use DirectoryTree\Imap\Enums\SortDirection;
+use DirectoryTree\Imap\Exceptions\ImapCapabilityException;
+use DirectoryTree\Imap\Exceptions\ImapCommandException;
+use DirectoryTree\Imap\Fetch\ChangedSince;
+use DirectoryTree\Imap\FetchedMessageData;
+use DirectoryTree\Imap\FetchResult;
+use DirectoryTree\Imap\ImapSort;
+use DirectoryTree\Imap\MessageData\FetchItemInterface;
 use DirectoryTree\ImapEngine\Collections\MessageCollection;
 use DirectoryTree\ImapEngine\Connection\ImapQueryBuilder;
-use DirectoryTree\ImapEngine\Connection\Responses\SearchResponseParser;
 use DirectoryTree\ImapEngine\Enums\ImapFlag;
-use DirectoryTree\ImapEngine\Enums\ImapIdentifier;
-use DirectoryTree\ImapEngine\Enums\SortDirection;
-use DirectoryTree\ImapEngine\Exceptions\ImapCapabilityException;
-use DirectoryTree\ImapEngine\Exceptions\ImapCommandException;
-use DirectoryTree\ImapEngine\Fetch\ChangedSince;
-use DirectoryTree\ImapEngine\MessageData\FetchItemInterface;
 use DirectoryTree\ImapEngine\Pagination\Cursor;
 use DirectoryTree\ImapEngine\Pagination\CursorPaginator;
 use DirectoryTree\ImapEngine\Pagination\LengthAwarePaginator;
@@ -477,9 +480,10 @@ class MessageQuery implements MessageQueryInterface
             default => $compiled->charset,
         };
 
-        $response = $this->folder->connection(refresh: true)->search($criteria, $charset);
-
-        return SearchResponseParser::identifiers($response);
+        return $this->folder->connection(refresh: true)
+            ->search($criteria, $charset)
+            ->identifiers()
+            ->collect();
     }
 
     /**
@@ -491,9 +495,10 @@ class MessageQuery implements MessageQueryInterface
 
         $criteria = $this->compile()->criteria();
 
-        $response = $this->folder->connection(refresh: true)->sort($sort, $criteria);
-
-        return SearchResponseParser::identifiers($response);
+        return $this->folder->connection(refresh: true)
+            ->sort($sort, $criteria)
+            ->identifiers()
+            ->collect();
     }
 
     /**

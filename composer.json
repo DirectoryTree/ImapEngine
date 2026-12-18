@@ -19,6 +19,8 @@
     "require": {
         "php": "^8.2",
         "php-64bit": "*",
+        "ext-iconv": "*",
+        "directorytree/imap": "dev-master",
         "symfony/mime": ">=6.0",
         "nesbot/carbon": ">=2.0",
         "illuminate/collections": ">=9.0",

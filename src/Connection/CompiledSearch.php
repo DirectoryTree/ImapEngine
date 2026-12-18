@@ -2,6 +2,7 @@
 
 namespace DirectoryTree\ImapEngine\Connection;
 
+use DirectoryTree\Imap\Connection\ImapCommandArgument;
 use InvalidArgumentException;
 
 class CompiledSearch

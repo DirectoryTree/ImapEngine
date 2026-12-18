@@ -1,6 +1,6 @@
 <?php
 
-use DirectoryTree\ImapEngine\Connection\ImapConnection;
+use DirectoryTree\Imap\Connection\ImapConnection;
 use Tests\Support\ScriptedMailbox;
 
 test('mailbox clones and reconnects consume the same session queue', function () {

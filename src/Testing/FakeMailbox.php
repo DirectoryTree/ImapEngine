@@ -2,20 +2,20 @@
 
 namespace DirectoryTree\ImapEngine\Testing;
 
-use DirectoryTree\ImapEngine\Capabilities;
-use DirectoryTree\ImapEngine\Capability;
+use DirectoryTree\Imap\Capabilities;
+use DirectoryTree\Imap\Capability;
+use DirectoryTree\Imap\Collections\ResponseCollection;
+use DirectoryTree\Imap\Connection\ConnectionInterface;
+use DirectoryTree\Imap\Exceptions\Exception;
+use DirectoryTree\Imap\Exceptions\ImapCapabilityException;
+use DirectoryTree\Imap\Selection\OptionInterface;
+use DirectoryTree\Imap\Selection\RequiresEnablementInterface;
+use DirectoryTree\Imap\Selection\Result;
 use DirectoryTree\ImapEngine\Collections\FolderCollection;
-use DirectoryTree\ImapEngine\Collections\ResponseCollection;
-use DirectoryTree\ImapEngine\Connection\ConnectionInterface;
-use DirectoryTree\ImapEngine\Exceptions\Exception;
-use DirectoryTree\ImapEngine\Exceptions\ImapCapabilityException;
 use DirectoryTree\ImapEngine\FolderInterface;
 use DirectoryTree\ImapEngine\FolderRepositoryInterface;
 use DirectoryTree\ImapEngine\HasMailboxFingerprint;
 use DirectoryTree\ImapEngine\MailboxInterface;
-use DirectoryTree\ImapEngine\Selection\OptionInterface;
-use DirectoryTree\ImapEngine\Selection\RequiresEnablementInterface;
-use DirectoryTree\ImapEngine\Selection\Result;
 use SensitiveParameter;
 
 class FakeMailbox implements MailboxInterface
@@ -173,23 +173,7 @@ class FakeMailbox implements MailboxInterface
     public function enable(string ...$capabilities): ResponseCollection
     {
         $current = $this->capabilities();
-
-        $requested = Capabilities::from(
-            ...array_map(fn (string $capability) => Capability::make($capability), $capabilities)
-        );
-
-        foreach ($requested->all() as $capability) {
-            if (! $current->has($capability)) {
-                throw new ImapCapabilityException(
-                    "Unable to enable capability [$capability]. IMAP server does not support it."
-                );
-            }
-        }
-
-        $requested = array_values(array_filter(
-            $requested->all(),
-            fn (string $capability) => ! $current->enabled($capability),
-        ));
+        $requested = $current->toEnable(...$capabilities);
 
         if (empty($requested)) {
             return new ResponseCollection;

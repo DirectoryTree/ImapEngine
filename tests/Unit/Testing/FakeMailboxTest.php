@@ -1,9 +1,9 @@
 <?php
 
-use DirectoryTree\ImapEngine\Exceptions\ImapCapabilityException;
+use DirectoryTree\Imap\Exceptions\ImapCapabilityException;
+use DirectoryTree\Imap\Selection\CondStore;
+use DirectoryTree\Imap\Selection\QuickResync;
 use DirectoryTree\ImapEngine\Mailbox;
-use DirectoryTree\ImapEngine\Selection\CondStore;
-use DirectoryTree\ImapEngine\Selection\QuickResync;
 use DirectoryTree\ImapEngine\Testing\FakeFolder;
 use DirectoryTree\ImapEngine\Testing\FakeFolderRepository;
 use DirectoryTree\ImapEngine\Testing\FakeMailbox;
@@ -124,13 +124,14 @@ test('it resets connection state when cloned', function () {
         ->and($mailbox->capabilities()->enabled('QRESYNC'))->toBeTrue();
 });
 
-test('it rejects enabling unsupported capabilities', function () {
+test('it rejects enabling unsupported capabilities without enabling the rest', function (): void {
     $mailbox = FakeMailbox::make(capabilities: ['QRESYNC']);
 
-    expect(fn () => $mailbox->enable('CONDSTORE'))->toThrow(
+    expect(fn () => $mailbox->enable('qresync', 'condstore'))->toThrow(
         ImapCapabilityException::class,
         'Unable to enable capability [CONDSTORE]. IMAP server does not support it.',
     );
+    expect($mailbox->capabilities()->enabled('QRESYNC'))->toBeFalse();
 });
 
 test('it requires an exact advertised capability to enable', function () {

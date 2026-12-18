@@ -2,12 +2,13 @@
 
 namespace DirectoryTree\ImapEngine\Connection;
 
+use DirectoryTree\Imap\Connection\CommandArgument;
+use DirectoryTree\Imap\Support\Assert;
+use DirectoryTree\Imap\Support\Str;
 use DirectoryTree\ImapEngine\Connection\Wheres\BasicWhere;
 use DirectoryTree\ImapEngine\Connection\Wheres\NestedWhere;
 use DirectoryTree\ImapEngine\Connection\Wheres\WhereClauseInterface;
 use DirectoryTree\ImapEngine\Enums\ImapSearchKey;
-use DirectoryTree\ImapEngine\Support\Assert;
-use DirectoryTree\ImapEngine\Support\Str;
 
 /**
  * Compile IMAP search conditions into command tokens.

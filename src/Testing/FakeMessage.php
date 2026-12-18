@@ -3,13 +3,13 @@
 namespace DirectoryTree\ImapEngine\Testing;
 
 use BackedEnum;
+use DirectoryTree\Imap\FetchedMessageData;
+use DirectoryTree\Imap\MessageData\FetchItemInterface;
 use DirectoryTree\ImapEngine\BodyStructureCollection;
-use DirectoryTree\ImapEngine\FetchedMessageData;
 use DirectoryTree\ImapEngine\HasFlags;
 use DirectoryTree\ImapEngine\HasMessageAccessors;
 use DirectoryTree\ImapEngine\HasParsedMessage;
 use DirectoryTree\ImapEngine\MessageData\Attribute;
-use DirectoryTree\ImapEngine\MessageData\FetchItemInterface;
 use DirectoryTree\ImapEngine\MessageInterface;
 use DirectoryTree\ImapEngine\Support\Enum;
 

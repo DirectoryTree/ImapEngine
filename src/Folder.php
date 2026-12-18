@@ -3,11 +3,12 @@
 namespace DirectoryTree\ImapEngine;
 
 use Closure;
-use DirectoryTree\ImapEngine\Connection\ConnectionInterface;
+use DirectoryTree\Imap\Connection\ConnectionInterface;
+use DirectoryTree\Imap\ExpungeResult;
+use DirectoryTree\Imap\Selection\OptionInterface;
+use DirectoryTree\Imap\Selection\Result;
+use DirectoryTree\Imap\Support\Str;
 use DirectoryTree\ImapEngine\Connection\ImapQueryBuilder;
-use DirectoryTree\ImapEngine\Selection\OptionInterface;
-use DirectoryTree\ImapEngine\Selection\Result;
-use DirectoryTree\ImapEngine\Support\Str;
 use Illuminate\Contracts\Support\Arrayable;
 use JsonSerializable;
 
@@ -260,7 +261,7 @@ class Folder implements Arrayable, FolderInterface, JsonSerializable
      */
     public function expunge(array|int|null $uids = null): ExpungeResult
     {
-        return ExpungeResult::fromResponses($this->connection()->expunge($uids));
+        return $this->connection()->expunge($uids);
     }
 
     /**

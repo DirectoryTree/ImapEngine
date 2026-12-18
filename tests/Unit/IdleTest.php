@@ -1,15 +1,15 @@
 <?php
 
-use DirectoryTree\ImapEngine\Connection\ImapConnection;
-use DirectoryTree\ImapEngine\Connection\Responses\UntaggedResponse;
-use DirectoryTree\ImapEngine\Connection\Streams\FakeStream;
-use DirectoryTree\ImapEngine\Connection\Tokens\Atom;
-use DirectoryTree\ImapEngine\Connection\Tokens\Number;
-use DirectoryTree\ImapEngine\Exceptions\ImapConnectionClosedException;
+use DirectoryTree\Imap\Connection\ImapConnection;
+use DirectoryTree\Imap\Connection\Responses\UntaggedResponse;
+use DirectoryTree\Imap\Connection\Streams\FakeStream;
+use DirectoryTree\Imap\Connection\Tokens\Atom;
+use DirectoryTree\Imap\Connection\Tokens\Number;
+use DirectoryTree\Imap\Exceptions\ImapConnectionClosedException;
+use DirectoryTree\Imap\Selection\Result;
 use DirectoryTree\ImapEngine\Idle\Events\FolderSelected;
 use DirectoryTree\ImapEngine\Idle\Events\MessagesExist;
 use DirectoryTree\ImapEngine\MessageInterface;
-use DirectoryTree\ImapEngine\Selection\Result;
 use Tests\Support\ScriptedFolder;
 use Tests\Support\ScriptedMailbox;
 

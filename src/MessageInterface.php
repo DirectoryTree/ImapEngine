@@ -4,6 +4,7 @@ namespace DirectoryTree\ImapEngine;
 
 use BadMethodCallException;
 use Carbon\CarbonInterface;
+use DirectoryTree\Imap\FetchedMessageData;
 use Stringable;
 use ZBateson\MailMimeParser\Header\IHeader;
 use ZBateson\MailMimeParser\IMessage;

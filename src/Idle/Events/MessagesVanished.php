@@ -2,7 +2,7 @@
 
 namespace DirectoryTree\ImapEngine\Idle\Events;
 
-use DirectoryTree\ImapEngine\Vanished;
+use DirectoryTree\Imap\Vanished;
 use Illuminate\Support\LazyCollection;
 
 class MessagesVanished extends ResponseEvent

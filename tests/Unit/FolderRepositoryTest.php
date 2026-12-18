@@ -1,9 +1,9 @@
 <?php
 
-use DirectoryTree\ImapEngine\Connection\ImapConnection;
-use DirectoryTree\ImapEngine\Connection\Streams\FakeStream;
+use DirectoryTree\Imap\Connection\ImapConnection;
+use DirectoryTree\Imap\Connection\Streams\FakeStream;
+use DirectoryTree\Imap\Exceptions\ImapCapabilityException;
 use DirectoryTree\ImapEngine\Enums\ImapSpecialUse;
-use DirectoryTree\ImapEngine\Exceptions\ImapCapabilityException;
 use DirectoryTree\ImapEngine\FolderData;
 use DirectoryTree\ImapEngine\Mailbox;
 
@@ -154,4 +154,23 @@ test('it throws when requested folder data is not supported', function () {
         ->with(FolderData::SpecialUse)
         ->get()
     )->toThrow(ImapCapabilityException::class);
+});
+
+test('folder listing ignores additional untagged responses', function () {
+    $stream = new FakeStream;
+    $stream->feed([
+        '* OK Ready',
+        'TAG1 OK Logged in',
+        '* LIST () "/" "INBOX"',
+        '* STATUS "INBOX" (MESSAGES 5)',
+        'TAG2 OK LIST completed',
+    ]);
+
+    $mailbox = Mailbox::make();
+    $mailbox->connect(new ImapConnection($stream));
+
+    $folders = $mailbox->folders()->get();
+
+    expect($folders)->toHaveCount(1);
+    expect($folders->first()->path())->toBe('INBOX');
 });

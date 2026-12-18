@@ -2,8 +2,8 @@
 
 namespace DirectoryTree\ImapEngine\Idle\Events;
 
-use DirectoryTree\ImapEngine\Collections\ResponseCollection;
-use DirectoryTree\ImapEngine\FetchResult;
+use DirectoryTree\Imap\Collections\ResponseCollection;
+use DirectoryTree\Imap\FetchResult;
 
 class MessageFetched extends ResponseEvent
 {

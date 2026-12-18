@@ -1,7 +1,7 @@
 <?php
 
+use DirectoryTree\Imap\Exceptions\ImapCapabilityException;
 use DirectoryTree\ImapEngine\Collections\FolderCollection;
-use DirectoryTree\ImapEngine\Exceptions\ImapCapabilityException;
 use DirectoryTree\ImapEngine\Folder;
 use Illuminate\Support\ItemNotFoundException;
 

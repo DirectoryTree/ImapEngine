@@ -1,8 +1,8 @@
 <?php
 
+use DirectoryTree\Imap\Exceptions\RuntimeException;
 use DirectoryTree\ImapEngine\Attachment;
 use DirectoryTree\ImapEngine\Enums\ImapFlag;
-use DirectoryTree\ImapEngine\Exceptions\RuntimeException;
 use DirectoryTree\ImapEngine\FileMessage;
 
 test('it throws an exception if the message is empty', function () {

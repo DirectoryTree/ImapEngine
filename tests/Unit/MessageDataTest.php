@@ -1,8 +1,8 @@
 <?php
 
+use DirectoryTree\Imap\MessageData\FetchItemInterface;
 use DirectoryTree\ImapEngine\MessageData;
 use DirectoryTree\ImapEngine\MessageData\Body;
-use DirectoryTree\ImapEngine\MessageData\FetchItemInterface;
 
 test('it creates fixed message data items', function (FetchItemInterface $item, string $command) {
     expect($item->key())->toBe($command)

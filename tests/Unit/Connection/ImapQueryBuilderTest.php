@@ -1,8 +1,10 @@
 <?php
 
 use Carbon\Carbon;
-use DirectoryTree\ImapEngine\Connection\ImapCommand;
-use DirectoryTree\ImapEngine\Connection\ImapCommandLine;
+use DirectoryTree\Imap\Connection\ImapCommand;
+use DirectoryTree\Imap\Connection\ImapCommandLine;
+use DirectoryTree\Imap\Connection\ImapConnection;
+use DirectoryTree\Imap\Connection\Streams\FakeStream;
 use DirectoryTree\ImapEngine\Connection\ImapQueryBuilder;
 use DirectoryTree\ImapEngine\Connection\RawQueryKey;
 use DirectoryTree\ImapEngine\Connection\RawQueryValue;
@@ -521,4 +523,19 @@ test('compiles a SENTSINCE condition with unquoted date', function () {
 
 test('compiles a SENTBEFORE condition with unquoted date', function () {
     expect((new ImapQueryBuilder)->sentBefore(Carbon::create(2024, 4, 4))->toImap())->toBe('SENTBEFORE 04-Apr-2024');
+});
+
+test('header names reject injected commands before writing', function () {
+    $stream = new FakeStream;
+    $stream->open();
+
+    $connection = new ImapConnection($stream);
+
+    expect(function () use ($connection) {
+        $query = (new ImapQueryBuilder)->header("Subject\r\nX1 NOOP", 'test');
+
+        $connection->search($query->compile()->criteria());
+    })->toThrow(InvalidArgumentException::class);
+
+    $stream->assertNotWritten('TAG1');
 });

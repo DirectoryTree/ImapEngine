@@ -2,7 +2,7 @@
 
 namespace DirectoryTree\ImapEngine\Idle\Events;
 
-use DirectoryTree\ImapEngine\Selection\Result;
+use DirectoryTree\Imap\Selection\Result;
 
 class FolderSelected implements EventInterface
 {

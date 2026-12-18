@@ -2,10 +2,11 @@
 
 namespace DirectoryTree\ImapEngine;
 
-use DirectoryTree\ImapEngine\Collections\ResponseCollection;
-use DirectoryTree\ImapEngine\Connection\ConnectionInterface;
-use DirectoryTree\ImapEngine\Selection\OptionInterface;
-use DirectoryTree\ImapEngine\Selection\Result;
+use DirectoryTree\Imap\Capabilities;
+use DirectoryTree\Imap\Collections\ResponseCollection;
+use DirectoryTree\Imap\Connection\ConnectionInterface;
+use DirectoryTree\Imap\Selection\OptionInterface;
+use DirectoryTree\Imap\Selection\Result;
 use SensitiveParameter;
 
 interface MailboxInterface

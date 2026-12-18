@@ -1,13 +1,13 @@
 <?php
 
-use DirectoryTree\ImapEngine\Connection\ImapConnection;
-use DirectoryTree\ImapEngine\Connection\Streams\FakeStream;
-use DirectoryTree\ImapEngine\Exceptions\ImapCapabilityException;
-use DirectoryTree\ImapEngine\Exceptions\ImapCommandException;
+use DirectoryTree\Imap\Connection\ImapConnection;
+use DirectoryTree\Imap\Connection\Streams\FakeStream;
+use DirectoryTree\Imap\Exceptions\ImapCapabilityException;
+use DirectoryTree\Imap\Exceptions\ImapCommandException;
+use DirectoryTree\Imap\Selection\CondStore;
+use DirectoryTree\Imap\Selection\QuickResync;
 use DirectoryTree\ImapEngine\Folder;
 use DirectoryTree\ImapEngine\Mailbox;
-use DirectoryTree\ImapEngine\Selection\CondStore;
-use DirectoryTree\ImapEngine\Selection\QuickResync;
 
 test('disconnect clears capabilities and enabled extensions for the next connection', function () {
     $mailbox = Mailbox::make();
@@ -102,6 +102,29 @@ test('dual-version servers only imply rev2 capabilities after enabling rev2', fu
     expect($mailbox->capabilities()->supports('IDLE'))->toBeTrue();
     expect($mailbox->capabilities()->has('IDLE'))->toBeFalse();
     expect($mailbox->capabilities()->enabled('IDLE'))->toBeFalse();
+});
+
+test('enable retries only capabilities the server did not acknowledge', function (): void {
+    $connection = ImapConnection::fake([
+        '* OK Ready', 'TAG1 OK Logged in',
+        '* CAPABILITY IMAP4rev1 ENABLE QRESYNC UTF8=ACCEPT', 'TAG2 OK CAPABILITY completed',
+        '* ENABLED QRESYNC', 'TAG3 OK ENABLE completed',
+        '* ENABLED UTF8=ACCEPT', 'TAG4 OK ENABLE completed',
+    ]);
+    $mailbox = Mailbox::make();
+    $mailbox->connect($connection);
+
+    $mailbox->enable('qresync', 'QRESYNC', 'utf8=accept');
+
+    $connection->stream()->assertWritten("TAG3 ENABLE QRESYNC UTF8=ACCEPT\r\n");
+    expect($mailbox->capabilities()->enabled('QRESYNC'))->toBeTrue();
+    expect($mailbox->capabilities()->enabled('UTF8=ACCEPT'))->toBeFalse();
+
+    $mailbox->enable('QRESYNC', 'UTF8=ACCEPT');
+
+    $connection->stream()->assertWritten("TAG4 ENABLE UTF8=ACCEPT\r\n");
+    expect($mailbox->capabilities()->enabled('UTF8=ACCEPT'))->toBeTrue();
+    $connection->disconnect();
 });
 
 test('enable requires an exact advertised capability', function () {

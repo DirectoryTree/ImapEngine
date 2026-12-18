@@ -1,11 +1,11 @@
 <?php
 
-use DirectoryTree\ImapEngine\Connection\ImapConnection;
-use DirectoryTree\ImapEngine\Connection\Streams\FakeStream;
-use DirectoryTree\ImapEngine\Exceptions\Exception;
-use DirectoryTree\ImapEngine\Exceptions\ImapCapabilityException;
-use DirectoryTree\ImapEngine\Exceptions\ImapCommandException;
-use DirectoryTree\ImapEngine\Exceptions\ImapConnectionClosedException;
+use DirectoryTree\Imap\Connection\ImapConnection;
+use DirectoryTree\Imap\Connection\Streams\FakeStream;
+use DirectoryTree\Imap\Exceptions\Exception;
+use DirectoryTree\Imap\Exceptions\ImapCapabilityException;
+use DirectoryTree\Imap\Exceptions\ImapCommandException;
+use DirectoryTree\Imap\Exceptions\ImapConnectionClosedException;
 use DirectoryTree\ImapEngine\Folder;
 use DirectoryTree\ImapEngine\Idle\Events\EventInterface;
 use DirectoryTree\ImapEngine\Idle\Events\FolderSelected;
@@ -608,7 +608,8 @@ test('qresync expunge preserves vanished uids and raw updates', function (?int $
     expect($result->sequenceNumbers())->toBeEmpty();
     expect($result->vanishedUids()->all())->toBe([42, 43, 45]);
     expect($result->vanished())->toHaveCount(2);
-    expect($result->responses())->toHaveCount(3);
+    expect($result->responses()->untagged())->toHaveCount(3);
+    expect((string) $result->responses()->last())->toBe('TAG5 OK EXPUNGE completed');
     $connection->disconnect();
 })->with([null, 42]);
 

@@ -24,11 +24,11 @@
 |
 */
 
-use DirectoryTree\ImapEngine\Connection\ImapParser;
-use DirectoryTree\ImapEngine\Connection\ImapTokenizer;
-use DirectoryTree\ImapEngine\Connection\Responses\Data\ListData;
-use DirectoryTree\ImapEngine\Connection\Responses\UntaggedResponse;
-use DirectoryTree\ImapEngine\Connection\Streams\FakeStream;
+use DirectoryTree\Imap\Connection\ImapParser;
+use DirectoryTree\Imap\Connection\ImapTokenizer;
+use DirectoryTree\Imap\Connection\Responses\Data\ListData;
+use DirectoryTree\Imap\Connection\Responses\UntaggedResponse;
+use DirectoryTree\Imap\Connection\Streams\FakeStream;
 use DirectoryTree\ImapEngine\Mailbox;
 use Tests\IntegrationTestCase;
 

@@ -1,10 +1,10 @@
 <?php
 
-use DirectoryTree\ImapEngine\Connection\ConnectionInterface;
-use DirectoryTree\ImapEngine\Connection\ImapConnection;
-use DirectoryTree\ImapEngine\Connection\Streams\FakeStream;
-use DirectoryTree\ImapEngine\Exceptions\ImapCommandException;
-use DirectoryTree\ImapEngine\Exceptions\ImapConnectionFailedException;
+use DirectoryTree\Imap\Connection\ConnectionInterface;
+use DirectoryTree\Imap\Connection\ImapConnection;
+use DirectoryTree\Imap\Connection\Streams\FakeStream;
+use DirectoryTree\Imap\Exceptions\ImapCommandException;
+use DirectoryTree\Imap\Exceptions\ImapConnectionFailedException;
 use DirectoryTree\ImapEngine\Folder;
 use DirectoryTree\ImapEngine\FolderData;
 use DirectoryTree\ImapEngine\Mailbox;
@@ -583,4 +583,24 @@ test('capabilities', function () {
     expect($mailbox->capabilities()->supports('AUTH=PLAIN'))->toBeTrue();
     expect($mailbox->capabilities()->supports('AUTH=LOGIN'))->toBeFalse();
     expect($mailbox->capabilities()->supports('START'))->toBeFalse();
+});
+
+test('mailbox xoauth2 configuration uses challenge based authentication', function () {
+    $stream = new FakeStream;
+    $stream->feed([
+        '* OK Ready',
+        '+',
+        'TAG1 OK Authenticated',
+    ]);
+
+    $mailbox = Mailbox::make([
+        'username' => 'foo',
+        'password' => 'secret',
+        'authentication' => 'xoauth2',
+    ]);
+    $mailbox->connect(new ImapConnection($stream));
+
+    $stream->assertWritten("TAG1 AUTHENTICATE XOAUTH2\r\n");
+    $stream->assertWritten(base64_encode("user=foo\1auth=Bearer secret\1\1")."\r\n");
+    expect($mailbox->connected())->toBeTrue();
 });

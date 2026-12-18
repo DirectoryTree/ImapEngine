@@ -2,7 +2,7 @@
 
 namespace DirectoryTree\ImapEngine;
 
-use DirectoryTree\ImapEngine\Selection\Result;
+use DirectoryTree\Imap\Selection\Result;
 use Generator;
 
 trait TracksMessageArrivals

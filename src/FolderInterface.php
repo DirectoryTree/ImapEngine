@@ -2,10 +2,11 @@
 
 namespace DirectoryTree\ImapEngine;
 
-use DirectoryTree\ImapEngine\Connection\ConnectionInterface;
+use DirectoryTree\Imap\Connection\ConnectionInterface;
+use DirectoryTree\Imap\ExpungeResult;
+use DirectoryTree\Imap\Selection\OptionInterface;
+use DirectoryTree\Imap\Selection\Result;
 use DirectoryTree\ImapEngine\Idle\Events\EventInterface;
-use DirectoryTree\ImapEngine\Selection\OptionInterface;
-use DirectoryTree\ImapEngine\Selection\Result;
 
 interface FolderInterface
 {

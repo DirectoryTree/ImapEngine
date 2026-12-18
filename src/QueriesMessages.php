@@ -2,13 +2,15 @@
 
 namespace DirectoryTree\ImapEngine;
 
+use DirectoryTree\Imap\Enums\ImapSortKey;
+use DirectoryTree\Imap\Enums\SortDirection;
+use DirectoryTree\Imap\Exceptions\ImapCapabilityException;
+use DirectoryTree\Imap\ImapSort;
+use DirectoryTree\Imap\MessageData\FetchItemInterface;
+use DirectoryTree\Imap\SortCriterion;
 use DirectoryTree\ImapEngine\Collections\MessageCollection;
 use DirectoryTree\ImapEngine\Connection\CompiledSearch;
 use DirectoryTree\ImapEngine\Connection\ImapQueryBuilder;
-use DirectoryTree\ImapEngine\Enums\ImapSortKey;
-use DirectoryTree\ImapEngine\Enums\SortDirection;
-use DirectoryTree\ImapEngine\Exceptions\ImapCapabilityException;
-use DirectoryTree\ImapEngine\MessageData\FetchItemInterface;
 use DirectoryTree\ImapEngine\Support\Enum;
 use DirectoryTree\ImapEngine\Support\ForwardsCalls;
 use Generator;

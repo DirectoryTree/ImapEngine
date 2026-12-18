@@ -1,6 +1,6 @@
 <?php
 
-use DirectoryTree\ImapEngine\Connection\ImapConnection;
+use DirectoryTree\Imap\Connection\ImapConnection;
 use DirectoryTree\ImapEngine\Folder;
 use DirectoryTree\ImapEngine\Mailbox;
 use DirectoryTree\ImapEngine\MessageData;
