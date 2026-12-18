@@ -4,13 +4,13 @@ use DirectoryTree\Imap\Connection\ImapConnection;
 use DirectoryTree\Imap\Connection\Streams\FakeStream;
 use DirectoryTree\Imap\Enums\ImapSortKey;
 use DirectoryTree\ImapEngine\Connection\ImapQueryBuilder;
-use DirectoryTree\ImapEngine\Exceptions\InvalidCursorException;
 use DirectoryTree\ImapEngine\Folder;
 use DirectoryTree\ImapEngine\Mailbox;
 use DirectoryTree\ImapEngine\MessageData;
 use DirectoryTree\ImapEngine\MessageInterface;
 use DirectoryTree\ImapEngine\MessageQuery;
 use DirectoryTree\ImapEngine\Pagination\Cursor;
+use DirectoryTree\ImapEngine\Pagination\InvalidCursorException;
 
 it('resumes from selected UIDs despite deleted messages and later arrivals', function (string $order, int $deleted) {
     $ascending = $order === 'asc';

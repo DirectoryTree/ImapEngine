@@ -2,7 +2,7 @@
 
 namespace DirectoryTree\ImapEngine;
 
-use DirectoryTree\Imap\Exceptions\RuntimeException;
+use RuntimeException;
 use ZBateson\MailMimeParser\Header\IHeader;
 use ZBateson\MailMimeParser\Header\IHeaderPart;
 use ZBateson\MailMimeParser\Header\Part\AddressPart;

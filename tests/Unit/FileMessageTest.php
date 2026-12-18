@@ -1,6 +1,5 @@
 <?php
 
-use DirectoryTree\Imap\Exceptions\RuntimeException;
 use DirectoryTree\ImapEngine\Attachment;
 use DirectoryTree\ImapEngine\Enums\ImapFlag;
 use DirectoryTree\ImapEngine\FileMessage;

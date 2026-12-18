@@ -2,8 +2,8 @@
 
 namespace DirectoryTree\ImapEngine;
 
-use DirectoryTree\Imap\Exceptions\RuntimeException;
 use Generator;
+use RuntimeException;
 
 class Mbox
 {

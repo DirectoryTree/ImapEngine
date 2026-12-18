@@ -2,8 +2,6 @@
 
 namespace DirectoryTree\ImapEngine\Pagination;
 
-use DirectoryTree\ImapEngine\Exceptions\InvalidCursorException;
-
 class Cursor
 {
     /**
