@@ -137,7 +137,7 @@ test('it only expunges the deleted message', function () {
     $message->delete(expunge: true);
 
     $stream->assertWritten('TAG3 SELECT "INBOX"');
-    $stream->assertWritten('TAG4 UID STORE 42 +FLAGS.SILENT (\Deleted)');
+    $stream->assertWritten('TAG4 UID STORE 42 +FLAGS (\Deleted)');
     $stream->assertWritten('TAG5 UID EXPUNGE 42');
 });
 
@@ -221,7 +221,7 @@ test('it can mark and unmark a message as flagged', function () {
     expect($message->hasFlag(ImapFlag::Flagged))->toBeFalse();
 });
 
-test('it retains data returned while updating a message flag', function () {
+test('it retains the latest flags and modification sequence returned by STORE', function (): void {
     $mailbox = Mailbox::make([
         'username' => 'foo',
         'password' => 'bar',
@@ -231,6 +231,7 @@ test('it retains data returned while updating a message flag', function () {
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
         'TAG2 OK SELECT completed',
+        '* 1 FETCH (UID 1 FLAGS (\\Seen) MODSEQ (43))',
         '* 1 FETCH (UID 1 FLAGS (\\Seen \\Flagged) MODSEQ (44))',
         'TAG3 OK STORE completed',
     ]));
@@ -240,7 +241,7 @@ test('it retains data returned while updating a message flag', function () {
     $message = new Message($folder, new FetchedMessageData([
         'UID' => 1,
         'FLAGS' => [],
-        'MODSEQ' => [43],
+        'MODSEQ' => [42],
         'BODY[HEADER]' => 'Subject: Weekly report',
     ]));
 

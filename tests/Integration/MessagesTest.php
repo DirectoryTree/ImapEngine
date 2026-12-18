@@ -391,6 +391,26 @@ test('flag', function () {
     expect($message->isSeen())->toBeFalse();
 });
 
+test('updating a message flag preserves changes made by another client', function (): void {
+    $folder = folder();
+    $uid = $folder->messages()->append("Subject: Flags\r\n\r\nBody")->uid();
+
+    $message = $folder->messages()->with(MessageData::flags())->findOrFail($uid);
+    $other = mailbox()->folders()->findOrFail($folder->path())->messages()->findOrFail($uid);
+
+    $other->markFlagged();
+    $message->markSeen();
+
+    expect($message->isFlagged())->toBeTrue()
+        ->and($message->isSeen())->toBeTrue();
+
+    $other->unmarkFlagged();
+    $message->unmarkSeen();
+
+    expect($message->isFlagged())->toBeFalse()
+        ->and($message->isSeen())->toBeFalse();
+});
+
 test('copy', function () {
     $folder = folder();
 

@@ -190,7 +190,7 @@ class Message implements Arrayable, JsonSerializable, MessageInterface
 
         $flag = Enum::value($flag);
 
-        $result = $this->folder->connection()->store($this->uid(), $flag, mode: $operation);
+        $result = $this->folder->connection()->store($this->uid(), $flag, mode: $operation, silent: false);
 
         $receivedFlags = false;
 
