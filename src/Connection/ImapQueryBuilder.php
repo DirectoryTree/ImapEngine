@@ -6,12 +6,14 @@ use BackedEnum;
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
 use DateTimeInterface;
+use DirectoryTree\Imap\Connection\ImapCommand;
+use DirectoryTree\Imap\Support\Assert;
+use DirectoryTree\Imap\Support\SequenceSet;
 use DirectoryTree\ImapEngine\Connection\Wheres\BasicWhere;
 use DirectoryTree\ImapEngine\Connection\Wheres\NestedWhere;
 use DirectoryTree\ImapEngine\Connection\Wheres\WhereClauseInterface;
 use DirectoryTree\ImapEngine\Enums\ImapSearchKey;
-use DirectoryTree\ImapEngine\Support\Assert;
-use DirectoryTree\ImapEngine\Support\Str;
+use DirectoryTree\ImapEngine\Support\Enum;
 use InvalidArgumentException;
 
 class ImapQueryBuilder
@@ -32,6 +34,20 @@ class ImapQueryBuilder
      * The date format to use for date based queries.
      */
     protected string $dateFormat = 'd-M-Y';
+
+    /**
+     * Give each nested condition its own query builder.
+     */
+    public function __clone(): void
+    {
+        foreach ($this->wheres as $index => $where) {
+            if ($where instanceof NestedWhere) {
+                $this->wheres[$index] = new NestedWhere(
+                    clone $where->query, $where->isOr() ? 'OR' : 'AND'
+                );
+            }
+        }
+    }
 
     /**
      * Add a where "ALL" clause to the query.
@@ -303,7 +319,7 @@ class ImapQueryBuilder
             $to = self::MAX_UID;
         }
 
-        return $this->where(ImapSearchKey::Uid, new RawQueryValue(Str::set($from, $to)));
+        return $this->where(ImapSearchKey::Uid, new RawQueryValue(SequenceSet::format($from, $to)));
     }
 
     /**
@@ -373,9 +389,11 @@ class ImapQueryBuilder
      */
     public function toImap(): string
     {
-        $criteria = new ImapCommandArgument($this->compile()->parts);
+        $compiled = $this->compile();
 
-        return ltrim((string) new ImapCommand('', '', [$criteria]), ' ');
+        return $compiled->parts
+            ? ltrim((string) new ImapCommand('', '', $compiled->criteria()), ' ')
+            : '';
     }
 
     /**
@@ -438,7 +456,7 @@ class ImapQueryBuilder
 
         $key = $column instanceof ImapSearchKey
             ? $column
-            : ImapSearchKey::from(strtoupper(Str::enum($column)));
+            : ImapSearchKey::from(strtoupper(Enum::value($column)));
 
         if ($key === ImapSearchKey::Header) {
             throw new InvalidArgumentException('Use header() to search a specific header field.');

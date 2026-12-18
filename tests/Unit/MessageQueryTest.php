@@ -1,24 +1,22 @@
 <?php
 
-use DirectoryTree\ImapEngine\Collections\ResponseCollection;
+use DirectoryTree\Imap\Connection\ImapConnection;
+use DirectoryTree\Imap\Connection\Streams\FakeStream;
+use DirectoryTree\Imap\Enums\ImapIdentifier;
+use DirectoryTree\Imap\Enums\ImapSortKey;
+use DirectoryTree\Imap\Enums\SortDirection;
+use DirectoryTree\Imap\Exceptions\ImapCapabilityException;
+use DirectoryTree\Imap\Exceptions\ImapCommandException;
+use DirectoryTree\ImapEngine\Collections\MessageCollection;
 use DirectoryTree\ImapEngine\Connection\CompiledSearch;
-use DirectoryTree\ImapEngine\Connection\ImapConnection;
 use DirectoryTree\ImapEngine\Connection\ImapQueryBuilder;
-use DirectoryTree\ImapEngine\Connection\Responses\Data\ListData;
-use DirectoryTree\ImapEngine\Connection\Responses\Data\ResponseCodeData;
-use DirectoryTree\ImapEngine\Connection\Responses\UntaggedResponse;
-use DirectoryTree\ImapEngine\Connection\Streams\FakeStream;
-use DirectoryTree\ImapEngine\Connection\Tokens\Atom;
-use DirectoryTree\ImapEngine\Connection\Tokens\Literal;
-use DirectoryTree\ImapEngine\Connection\Tokens\Number;
 use DirectoryTree\ImapEngine\Connection\Wheres\BasicWhere;
 use DirectoryTree\ImapEngine\Connection\Wheres\NestedWhere;
-use DirectoryTree\ImapEngine\Enums\ImapFetchIdentifier;
 use DirectoryTree\ImapEngine\Enums\ImapFlag;
-use DirectoryTree\ImapEngine\Enums\ImapSortKey;
-use DirectoryTree\ImapEngine\Exceptions\ImapCapabilityException;
 use DirectoryTree\ImapEngine\Folder;
 use DirectoryTree\ImapEngine\Mailbox;
+use DirectoryTree\ImapEngine\MessageData;
+use DirectoryTree\ImapEngine\MessageInterface;
 use DirectoryTree\ImapEngine\MessageQuery;
 use Illuminate\Support\Collection;
 use Illuminate\Support\ItemNotFoundException;
@@ -41,19 +39,21 @@ test('existence checks use the current search criteria', function (string $respo
         'TAG2 OK SELECT completed',
         $response,
         'TAG3 OK SEARCH completed',
+        'TAG4 OK NOOP completed',
         $response,
-        'TAG4 OK SEARCH completed',
+        'TAG5 OK SEARCH completed',
     ]);
 
     $mailbox = Mailbox::make();
     $mailbox->connect(new ImapConnection($stream));
 
-    $messages = (new Folder($mailbox, 'INBOX'))->messages()->unseen()->withBody();
+    $messages = (new Folder($mailbox, 'INBOX'))->messages()->unseen()->with(MessageData::text());
 
     expect($messages->exists())->toBe($exists);
     expect($messages->doesntExist())->toBe(! $exists);
     $stream->assertWritten('TAG3 UID SEARCH UNSEEN');
-    $stream->assertWritten('TAG4 UID SEARCH UNSEEN');
+    $stream->assertWritten('TAG4 NOOP');
+    $stream->assertWritten('TAG5 UID SEARCH UNSEEN');
     $stream->assertNotWritten('UID FETCH');
 })->with([
     'matching messages' => ['* SEARCH 42', true],
@@ -77,7 +77,7 @@ test('sole returns the only message still available to fetch', function () {
     $mailbox = Mailbox::make();
     $mailbox->connect(new ImapConnection($stream));
 
-    $messages = (new Folder($mailbox, 'INBOX'))->messages()->unseen()->oldest()->withSize()->limit(1, 2);
+    $messages = (new Folder($mailbox, 'INBOX'))->messages()->unseen()->orderByUid()->with(MessageData::size())->limit(1, 2);
 
     expect($messages->sole()->uid())->toBe(3);
     expect($messages->getLimit())->toBe(1);
@@ -99,7 +99,7 @@ test('sole throws when there are no matching messages', function () {
     $mailbox = Mailbox::make();
     $mailbox->connect(new ImapConnection($stream));
 
-    $messages = (new Folder($mailbox, 'INBOX'))->messages()->withSize();
+    $messages = (new Folder($mailbox, 'INBOX'))->messages()->with(MessageData::size());
 
     expect(fn () => $messages->sole())->toThrow(ItemNotFoundException::class);
     $stream->assertNotWritten('UID FETCH');
@@ -122,11 +122,194 @@ test('sole throws after finding two matching messages', function () {
     $mailbox = Mailbox::make();
     $mailbox->connect(new ImapConnection($stream));
 
-    $messages = (new Folder($mailbox, 'INBOX'))->messages()->oldest()->withSize();
+    $messages = (new Folder($mailbox, 'INBOX'))->messages()->orderByUid()->with(MessageData::size());
 
     expect(fn () => $messages->sole())->toThrow(MultipleItemsFoundException::class);
     $stream->assertWritten('TAG4 UID FETCH 1:2 (RFC822.SIZE)');
     $stream->assertNotWritten('UID FETCH');
+});
+
+test('find fetches the requested attributes by uid in one command', function (): void {
+    $connection = ImapConnection::fake([
+        '* OK Welcome', 'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
+        '* 1 FETCH (UID 41 FLAGS () RFC822.SIZE 100)',
+        '* 2 FETCH (UID 42 FLAGS (\\Seen) RFC822.SIZE 200)',
+        'TAG3 OK FETCH completed',
+    ]);
+
+    $mailbox = new Mailbox;
+    $mailbox->connect($connection);
+    $folder = new Folder($mailbox, 'INBOX');
+
+    $message = $folder->messages()->with(MessageData::flags(), MessageData::size())->find(42);
+
+    expect($message->uid())->toBe(42);
+    expect($message->flags())->toBe(['\\Seen']);
+    expect($message->size())->toBe(200);
+    $connection->stream()->assertWritten('TAG3 UID FETCH 42 (FLAGS RFC822.SIZE)');
+    $connection->stream()->assertNotWritten('FETCH');
+});
+
+test('find or fail refreshes the selected folder and throws when the requested uid is missing', function (): void {
+    $connection = ImapConnection::fake([
+        '* OK Welcome', 'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
+        'TAG3 OK NOOP completed',
+        'TAG4 OK FETCH completed',
+    ]);
+
+    $mailbox = new Mailbox;
+    $mailbox->connect($connection);
+    $folder = new Folder($mailbox, 'INBOX');
+    $folder->select();
+
+    $query = $folder->messages()->with(MessageData::flags());
+
+    expect(fn (): MessageInterface => $query->findOrFail(42))->toThrow(ItemNotFoundException::class);
+    $connection->stream()->assertWritten('TAG3 NOOP');
+    $connection->stream()->assertWritten('TAG4 UID FETCH 42 (FLAGS)');
+    $connection->stream()->assertNotWritten('FETCH');
+});
+
+test('find resolves the uid from fetched attributes regardless of their order', function () {
+    $stream = new FakeStream;
+    $stream->open();
+    $stream->feed([
+        '* OK Welcome to IMAP',
+        'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
+        '* 1 FETCH (FLAGS (\\Seen) UID 42)',
+        'TAG3 OK FETCH completed',
+    ]);
+
+    $mailbox = Mailbox::make();
+    $mailbox->connect(new ImapConnection($stream));
+
+    $query = new MessageQuery(new Folder($mailbox, 'INBOX'), new ImapQueryBuilder);
+    $message = $query->find(1, ImapIdentifier::MessageNumber);
+
+    $stream->assertWritten('TAG3 FETCH 1 (UID)');
+    expect($message->uid())->toBe(42);
+});
+
+test('find returns null when fetch returns no messages', function () {
+    $stream = new FakeStream;
+    $stream->open();
+    $stream->feed([
+        '* OK Welcome to IMAP',
+        'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
+        'TAG3 OK FETCH completed',
+    ]);
+
+    $mailbox = Mailbox::make();
+    $mailbox->connect(new ImapConnection($stream));
+
+    $query = new MessageQuery(new Folder($mailbox, 'INBOX'), new ImapQueryBuilder);
+
+    expect($query->find(42))->toBeNull();
+});
+
+test('find or fail throws when fetch returns no messages', function () {
+    $stream = new FakeStream;
+    $stream->open();
+    $stream->feed([
+        '* OK Welcome to IMAP',
+        'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
+        'TAG3 OK FETCH completed',
+    ]);
+
+    $mailbox = Mailbox::make();
+    $mailbox->connect(new ImapConnection($stream));
+
+    $query = new MessageQuery(new Folder($mailbox, 'INBOX'), new ImapQueryBuilder);
+
+    expect(fn () => $query->findOrFail(42))->toThrow(ItemNotFoundException::class);
+});
+
+test('uids returns the matching messages in query order', function (string $response, array $expected) {
+    $connection = ImapConnection::fake([
+        '* OK Welcome', 'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
+        $response, 'TAG3 OK SEARCH completed',
+    ]);
+    $mailbox = new Mailbox;
+    $mailbox->connect($connection);
+
+    expect(query($mailbox)->uids()->all())->toBe($expected);
+    $connection->stream()->assertWritten('TAG3 UID SEARCH ALL');
+    $connection->disconnect();
+})->with([
+    'plain search' => ['* SEARCH 2 3 4 8', [8, 4, 3, 2]],
+    'compact ranges' => ['* ESEARCH (TAG "TAG3") UID ALL 2:4,8', [8, 4, 3, 2]],
+    'other return items' => ['* esearch (tag "TAG3") uid count 3 all 12,5:4 max 12', [12, 5, 4]],
+    'nested extension data' => ['* ESEARCH (TAG "TAG3") UID X-INFO (ALL 99) ALL 7:8', [8, 7]],
+    'no matches' => ['* ESEARCH (TAG "TAG3") UID', []],
+    'zero count' => ['* ESEARCH (TAG "TAG3") UID COUNT 0', []],
+]);
+
+test('search sends international text with the appropriate session charset', function (string $capabilities, ?string $enabled, string $charset) {
+    $stream = new FakeStream;
+    $stream->open();
+    $stream->feed([
+        '* OK Welcome to IMAP',
+        'TAG1 OK Logged in',
+        '* CAPABILITY '.$capabilities,
+        'TAG2 OK CAPABILITY completed',
+        ...($enabled ? ['* ENABLED '.$enabled, 'TAG3 OK ENABLE completed'] : []),
+        ($enabled ? 'TAG4' : 'TAG3').' OK SELECT completed',
+        '+ Ready for literal',
+        $enabled === 'IMAP4REV2' ? '* ESEARCH (TAG "TAG5") UID ALL 42' : '* SEARCH 42',
+        ($enabled ? 'TAG5' : 'TAG4').' OK SEARCH completed',
+    ]);
+
+    $mailbox = Mailbox::make();
+    $mailbox->connect(new ImapConnection($stream));
+
+    if ($enabled) {
+        $mailbox->enable($enabled);
+    }
+
+    $query = new MessageQuery(new Folder($mailbox, 'INBOX'), new ImapQueryBuilder);
+
+    expect($query->subject('café')->get()->first()->uid())->toBe(42);
+
+    $tag = $enabled ? 'TAG5' : 'TAG4';
+    $stream->assertWritten("{$tag} UID SEARCH {$charset}SUBJECT {5}");
+    $stream->assertWritten('café');
+})->with([
+    'rev1' => ['IMAP4rev1', null, 'CHARSET UTF-8 '],
+    'UTF-8 advertised' => ['IMAP4rev1 ENABLE UTF8=ACCEPT', null, 'CHARSET UTF-8 '],
+    'UTF-8 enabled' => ['IMAP4rev1 ENABLE UTF8=ACCEPT', 'UTF8=ACCEPT', ''],
+    'rev2 only' => ['IMAP4rev2', null, ''],
+    'dual-version server' => ['IMAP4rev1 IMAP4rev2 ENABLE', null, 'CHARSET UTF-8 '],
+    'rev2 enabled' => ['IMAP4rev1 IMAP4rev2 ENABLE', 'IMAP4REV2', ''],
+]);
+
+test('sort sends international search literals using UTF-8', function () {
+    $stream = new FakeStream;
+    $stream->open();
+    $stream->feed([
+        '* OK Welcome to IMAP',
+        'TAG1 OK Logged in',
+        '* CAPABILITY IMAP4rev1 SORT',
+        'TAG2 OK CAPABILITY completed',
+        'TAG3 OK SELECT completed',
+        '+ Ready for literal',
+        '* SORT 42',
+        'TAG4 OK SORT completed',
+    ]);
+
+    $mailbox = Mailbox::make();
+    $mailbox->connect(new ImapConnection($stream));
+    $query = new MessageQuery(new Folder($mailbox, 'INBOX'), new ImapQueryBuilder);
+
+    expect($query->subject('日本語')->sortBy(ImapSortKey::Subject)->get()->first()->uid())->toBe(42);
+
+    $stream->assertWritten('TAG4 UID SORT (SUBJECT) UTF-8 SUBJECT {9}');
+    $stream->assertWritten('日本語');
 });
 
 test('passthru', function () {
@@ -147,18 +330,28 @@ test('passthru', function () {
     expect($nested->isOr())->toBeTrue();
 });
 
+test('compiling an unfiltered query defaults to ALL without changing its filters', function () {
+    $query = query();
+
+    expect($query->compile()->parts)->toBe(['ALL']);
+    expect($query->isEmpty())->toBeTrue();
+    expect($query->orWhere('unseen')->compile()->parts)->toBe(['UNSEEN']);
+});
+
 test('search and sort use custom query compilation', function () {
     $stream = new FakeStream;
     $stream->open();
     $stream->feed([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
         '* SEARCH',
-        'TAG2 OK SEARCH completed',
+        'TAG3 OK SEARCH completed',
         '* CAPABILITY IMAP4rev1 SORT',
-        'TAG3 OK CAPABILITY completed',
+        'TAG4 OK CAPABILITY completed',
+        'TAG5 OK NOOP completed',
         '* SORT',
-        'TAG4 OK SORT completed',
+        'TAG6 OK SORT completed',
     ]);
 
     $mailbox = Mailbox::make();
@@ -175,11 +368,11 @@ test('search and sort use custom query compilation', function () {
     };
 
     $query = new MessageQuery(new Folder($mailbox, 'test'), $builder);
-    $query->where(fn ($nested) => $nested->seen())->count();
+    $query->where(fn (ImapQueryBuilder $nested) => $nested->seen())->count();
     $query->sortBy('date')->get();
 
-    $stream->assertWritten("TAG2 UID SEARCH SEEN UNSEEN UNSEEN\r\n");
-    $stream->assertWritten("TAG4 UID SORT (DATE) UTF-8 SEEN UNSEEN UNSEEN\r\n");
+    $stream->assertWritten("TAG3 UID SEARCH SEEN UNSEEN UNSEEN\r\n");
+    $stream->assertWritten("TAG6 UID SORT (DATE) UTF-8 SEEN UNSEEN UNSEEN\r\n");
 });
 
 test('search and sort preserve literals in custom query compilation', function () {
@@ -188,16 +381,18 @@ test('search and sort preserve literals in custom query compilation', function (
     $stream->feed([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
+        '* CAPABILITY IMAP4rev1 SORT',
+        'TAG2 OK CAPABILITY completed',
+        'TAG3 OK SELECT completed',
         '+ Ready for subject',
         '+ Ready for body',
         '* SEARCH',
-        'TAG2 OK SEARCH completed',
-        '* CAPABILITY IMAP4rev1 SORT',
-        'TAG3 OK CAPABILITY completed',
+        'TAG4 OK SEARCH completed',
+        'TAG5 OK NOOP completed',
         '+ Ready for subject',
         '+ Ready for body',
         '* SORT',
-        'TAG4 OK SORT completed',
+        'TAG6 OK SORT completed',
     ]);
 
     $mailbox = Mailbox::make();
@@ -220,13 +415,26 @@ test('search and sort preserve literals in custom query compilation', function (
     $query->count();
     $query->sortBy('date')->get();
 
-    $stream->assertWritten("TAG2 UID SEARCH CHARSET UTF-8 OR (SUBJECT {5}\r\n");
+    $stream->assertWritten("TAG4 UID SEARCH CHARSET UTF-8 OR (SUBJECT {5}\r\n");
     $stream->assertWritten("café) (BODY {13}\r\n");
     $stream->assertWritten("line {3}\r\nend) UNSEEN\r\n");
 
-    $stream->assertWritten("TAG4 UID SORT (DATE) UTF-8 OR (SUBJECT {5}\r\n");
+    $stream->assertWritten("TAG6 UID SORT (DATE) UTF-8 OR (SUBJECT {5}\r\n");
     $stream->assertWritten("café) (BODY {13}\r\n");
     $stream->assertWritten("line {3}\r\nend) UNSEEN\r\n");
+});
+
+test('the compiled search keeps the charset separate from the criteria', function () {
+    $query = new MessageQuery(new Folder(new Mailbox, 'INBOX'), new ImapQueryBuilder);
+
+    $compiled = $query->subject('café')->compile();
+    $criteria = $compiled->criteria();
+
+    expect($compiled->charset)->toBe('UTF-8');
+    expect($criteria)->toHaveCount(1);
+    expect($criteria[0]->parts)->toBe([
+        'SUBJECT ', ['{5}', 'café'],
+    ]);
 });
 
 test('where', function () {
@@ -244,6 +452,106 @@ test('message id forwards to query builder', function () {
     expect($query->toImap())->toBe('HEADER MESSAGE-ID "unique-message-id@server.example.com"');
 });
 
+test('fetching flags preserves the integer uid in message JSON', function (): void {
+    $connection = ImapConnection::fake([
+        '* OK Welcome', 'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
+        '* SEARCH 7', 'TAG3 OK SEARCH completed',
+        'TAG4 OK NOOP completed',
+        '* SEARCH 7', 'TAG5 OK SEARCH completed',
+        '* 1 FETCH (UID 7 FLAGS ())', 'TAG6 OK FETCH completed',
+    ]);
+    $mailbox = Mailbox::make();
+    $mailbox->connect($connection);
+
+    $query = query($mailbox);
+    $message = $query->firstOrFail();
+    $withFlags = $query->with(MessageData::flags())->firstOrFail();
+
+    expect(json_decode(json_encode($message), true))->toBe(['UID' => 7]);
+    expect(json_decode(json_encode($withFlags), true))->toBe(['UID' => 7, 'FLAGS' => []]);
+});
+
+test('the same fetch items can request and read a message preview and size', function () {
+    $connection = ImapConnection::fake([
+        '* OK Welcome', 'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
+        '* SEARCH 7', 'TAG3 OK SEARCH completed',
+        '* 1 FETCH (UID 7 BODY[TEXT]<2> "cdef" RFC822.SIZE 1024)',
+        'TAG4 OK FETCH completed',
+    ]);
+    $mailbox = new Mailbox;
+    $mailbox->connect($connection);
+
+    $preview = MessageData::text()->partial(2, 4);
+    $size = MessageData::size();
+
+    $message = query($mailbox)->with($preview, $size)->firstOrFail();
+
+    expect($message->data()->has($preview))->toBeTrue();
+    expect($message->data()->get($preview))->toBe('cdef');
+    expect($message->data()->get($size))->toBe(1024);
+    expect($message->data()->has(MessageData::text()))->toBeFalse();
+    expect($message->data()->get(MessageData::text(), 'missing'))->toBe('missing');
+
+    $connection->stream()->assertWritten('TAG4 UID FETCH 7 (BODY.PEEK[TEXT]<2.4> RFC822.SIZE)');
+    $connection->disconnect();
+});
+
+test('fetch items can be added and removed', function () {
+    $stream = new FakeStream;
+    $stream->open();
+
+    $stream->feed([
+        '* OK Welcome to IMAP',
+        'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
+        '* SEARCH 1',
+        'TAG3 OK UID SEARCH completed',
+        '* 1 FETCH (UID 1 RFC822.SIZE 1024)',
+        'TAG4 OK UID FETCH completed',
+    ]);
+
+    $mailbox = Mailbox::make();
+    $mailbox->connect(new ImapConnection($stream));
+
+    query($mailbox)
+        ->with(MessageData::flags(), MessageData::size())
+        ->without(MessageData::flags())
+        ->get();
+
+    $stream->assertWritten('TAG4 UID FETCH 1 (RFC822.SIZE)');
+});
+
+test('fetch items can be replaced', function () {
+    $stream = new FakeStream;
+    $stream->open();
+
+    $stream->feed([
+        '* OK Welcome to IMAP',
+        'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
+        '* SEARCH 1',
+        'TAG3 OK UID SEARCH completed',
+        '* 1 FETCH (UID 1 BODY[HEADER] {0}',
+        '',
+        ' BODY[TEXT] {0}',
+        '',
+        ')',
+        'TAG4 OK UID FETCH completed',
+    ]);
+
+    $mailbox = Mailbox::make();
+    $mailbox->connect(new ImapConnection($stream));
+
+    query($mailbox)
+        ->with(MessageData::flags())
+        ->only(MessageData::headers(), MessageData::text())
+        ->get();
+
+    $stream->assertWritten('TAG4 UID FETCH 1 (BODY.PEEK[HEADER] BODY.PEEK[TEXT])');
+});
+
 test('destroy', function () {
     $stream = new FakeStream;
     $stream->open();
@@ -251,7 +559,8 @@ test('destroy', function () {
     $stream->feed([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
-        'TAG2 OK UID STORE completed',
+        'TAG2 OK SELECT completed',
+        'TAG3 OK UID STORE completed',
     ]);
 
     $mailbox = Mailbox::make();
@@ -260,7 +569,7 @@ test('destroy', function () {
 
     query($mailbox)->destroy(1);
 
-    $stream->assertWritten('TAG2 UID STORE 1 +FLAGS.SILENT (\Deleted)');
+    $stream->assertWritten('TAG3 UID STORE 1 +FLAGS.SILENT (\Deleted)');
 });
 
 test('destroy with multiple messages', function () {
@@ -270,7 +579,8 @@ test('destroy with multiple messages', function () {
     $stream->feed([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
-        'TAG2 OK UID STORE completed',
+        'TAG2 OK SELECT completed',
+        'TAG3 OK UID STORE completed',
     ]);
 
     $mailbox = Mailbox::make();
@@ -279,31 +589,127 @@ test('destroy with multiple messages', function () {
 
     query($mailbox)->destroy([1, 2, 3]);
 
-    $stream->assertWritten('TAG2 UID STORE 1:3 +FLAGS.SILENT (\Deleted)');
+    $stream->assertWritten('TAG3 UID STORE 1:3 +FLAGS.SILENT (\Deleted)');
 });
 
-test('oldest sets fetch order to asc', function () {
+test('destroy with expunge only expunges the given messages', function (string $capabilities) {
+    $stream = new FakeStream;
+    $stream->open();
+
+    $stream->feed([
+        '* OK Welcome to IMAP',
+        'TAG1 OK Logged in',
+        "* CAPABILITY $capabilities",
+        'TAG2 OK CAPABILITY completed',
+        'TAG3 OK SELECT completed',
+        'TAG4 OK UID STORE completed',
+        'TAG5 OK UID EXPUNGE completed',
+    ]);
+
+    $mailbox = Mailbox::make();
+
+    $mailbox->connect(new ImapConnection($stream));
+
+    query($mailbox)->destroy([1, 2, 3], expunge: true);
+
+    $stream->assertWritten('TAG4 UID STORE 1:3 +FLAGS.SILENT (\Deleted)');
+    $stream->assertWritten('TAG5 UID EXPUNGE 1:3');
+})->with(['IMAP4rev1 UIDPLUS', 'IMAP4rev2']);
+
+test('destroy with expunge leaves the requested UIDs untouched when UIDPLUS is unavailable', function () {
+    $connection = ImapConnection::fake([
+        '* OK Welcome', 'TAG1 OK Logged in',
+        '* CAPABILITY IMAP4rev1 IMAP4rev2 ENABLE', 'TAG2 OK CAPABILITY completed',
+        'TAG3 OK SELECT completed',
+        'TAG4 OK STORE completed',
+        'TAG5 BAD Unknown UID EXPUNGE command',
+    ]);
+    $mailbox = new Mailbox;
+    $mailbox->connect($connection);
+    $mailbox->capabilities();
+
+    expect(fn () => query($mailbox)->destroy([2, 7], expunge: true))->toThrow(ImapCapabilityException::class, 'UIDPLUS');
+    $connection->stream()->assertNotWritten('STORE');
+    $connection->stream()->assertNotWritten('EXPUNGE');
+    $connection->disconnect();
+});
+
+test('destroy stops before storing flags if the original folder cannot be reselected', function () {
+    $connection = ImapConnection::fake([
+        '* OK Welcome', 'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
+        'TAG3 OK SELECT completed',
+        '* CAPABILITY IMAP4rev1 UIDPLUS', 'TAG4 OK CAPABILITY completed',
+        'TAG5 NO Folder no longer exists',
+    ]);
+    $mailbox = new Mailbox;
+    $mailbox->connect($connection);
+
+    $archive = new Folder($mailbox, 'Archive');
+    $archive->select();
+    $query = $archive->messages();
+    (new Folder($mailbox, 'INBOX'))->select();
+
+    expect(fn () => $query->destroy(42, expunge: true))->toThrow(ImapCommandException::class);
+
+    $connection->stream()->assertWritten('TAG5 SELECT "Archive"');
+    $connection->stream()->assertNotWritten('STORE');
+    $connection->stream()->assertNotWritten('EXPUNGE');
+});
+
+test('orderByUid returns messages in ascending UID order', function () {
+    $stream = new FakeStream;
+    $stream->open();
+
+    $stream->feed([
+        '* OK Welcome to IMAP',
+        'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
+        '* SEARCH 3 1 2',
+        'TAG3 OK UID SEARCH completed',
+    ]);
+
+    $mailbox = Mailbox::make();
+    $mailbox->connect(new ImapConnection($stream));
+
+    $uids = query($mailbox)->orderByUid()->get()->map(
+        fn (MessageInterface $message) => $message->uid()
+    )->all();
+
+    expect($uids)->toBe([1, 2, 3]);
+});
+
+test('orderByUid returns messages in descending UID order', function () {
+    $stream = new FakeStream;
+    $stream->open();
+
+    $stream->feed([
+        '* OK Welcome to IMAP',
+        'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
+        '* SEARCH 2 3 1',
+        'TAG3 OK UID SEARCH completed',
+    ]);
+
+    $mailbox = Mailbox::make();
+    $mailbox->connect(new ImapConnection($stream));
+
+    $uids = query($mailbox)->orderByUid(SortDirection::Descending)->get()->map(
+        fn (MessageInterface $message) => $message->uid()
+    )->all();
+
+    expect($uids)->toBe([3, 2, 1]);
+});
+
+test('orderByUid returns query instance for chaining', function () {
     $query = query();
 
-    $query->oldest();
-
-    expect($query->getFetchOrder())->toBe('asc');
+    expect($query->orderByUid())->toBe($query);
 });
 
-test('newest sets fetch order to desc', function () {
-    $query = query();
-
-    $query->newest();
-
-    expect($query->getFetchOrder())->toBe('desc');
-});
-
-test('oldest and newest return query instance for chaining', function () {
-    $query = query();
-
-    expect($query->oldest())->toBe($query);
-    expect($query->newest())->toBe($query);
-});
+test('orderByUid fails with incorrect string direction', function () {
+    query()->orderByUid('invalid');
+})->throws(ValueError::class);
 
 test('each breaks when callback returns false', function () {
     $stream = new FakeStream;
@@ -312,8 +718,9 @@ test('each breaks when callback returns false', function () {
     $stream->feed([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
         '* SEARCH 1 2 3 4 5',
-        'TAG2 OK SEARCH completed',
+        'TAG3 OK SEARCH completed',
         '* 5 FETCH (UID 5 FLAGS () BODY[HEADER] {0}',
         '',
         ' BODY[TEXT] {0}',
@@ -324,7 +731,7 @@ test('each breaks when callback returns false', function () {
         ' BODY[TEXT] {0}',
         '',
         ')',
-        'TAG3 OK FETCH completed',
+        'TAG4 OK FETCH completed',
     ]);
 
     $mailbox = Mailbox::make();
@@ -332,7 +739,7 @@ test('each breaks when callback returns false', function () {
 
     $processedUids = [];
 
-    query($mailbox)->each(function ($message) use (&$processedUids) {
+    query($mailbox)->each(function (MessageInterface $message) use (&$processedUids) {
         $processedUids[] = $message->uid();
 
         // Break after processing the first message (which will be UID 5 due to desc order)
@@ -352,8 +759,9 @@ test('chunk breaks when callback returns false', function () {
     $stream->feed([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
         '* SEARCH 1 2 3 4 5',
-        'TAG2 OK SEARCH completed',
+        'TAG3 OK SEARCH completed',
         '* 5 FETCH (UID 5 FLAGS () BODY[HEADER] {0}',
         '',
         ' BODY[TEXT] {0}',
@@ -364,7 +772,7 @@ test('chunk breaks when callback returns false', function () {
         ' BODY[TEXT] {0}',
         '',
         ')',
-        'TAG3 OK FETCH completed',
+        'TAG4 OK FETCH completed',
         '* 3 FETCH (UID 3 FLAGS () BODY[HEADER] {0}',
         '',
         ' BODY[TEXT] {0}',
@@ -375,7 +783,7 @@ test('chunk breaks when callback returns false', function () {
         ' BODY[TEXT] {0}',
         '',
         ')',
-        'TAG4 OK FETCH completed',
+        'TAG5 OK FETCH completed',
     ]);
 
     $mailbox = Mailbox::make();
@@ -383,7 +791,7 @@ test('chunk breaks when callback returns false', function () {
 
     $processedChunks = [];
 
-    query($mailbox)->chunk(function ($messages, $page) use (&$processedChunks) {
+    query($mailbox)->chunk(function (MessageCollection $messages, int $page) use (&$processedChunks) {
         $processedChunks[] = $page;
 
         // Break after processing the first chunk
@@ -403,6 +811,7 @@ test('append with single flag converts to array', function (mixed $flag) {
     $stream->feed([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
+        '+ Ready',
         'TAG2 OK [APPENDUID 1234567890 1] APPEND completed',
     ]);
 
@@ -410,12 +819,14 @@ test('append with single flag converts to array', function (mixed $flag) {
     $mailbox->connect(new ImapConnection($stream));
 
     $folder = new Folder($mailbox, 'INBOX');
-    $query = new MessageQuery($folder, new ImapQueryBuilder);
+    $result = $folder->messages()->append('Hello world', $flag);
 
-    $uid = $query->append('Hello world', $flag);
-
-    expect($uid)->toBe(1);
-    $stream->assertWritten('TAG2 APPEND "INBOX" (\\Seen) "Hello world"');
+    expect($result->uidValidity())->toBe(1234567890);
+    expect($result->uid())->toBe(1);
+    $stream->assertNotWritten('SELECT');
+    $stream->assertNotWritten('NOOP');
+    $stream->assertWritten('TAG2 APPEND "INBOX" (\\Seen) {11}');
+    $stream->assertWritten('Hello world');
 })->with([ImapFlag::Seen, '\\Seen']);
 
 test('flag adds flag to all matching messages', function () {
@@ -425,9 +836,10 @@ test('flag adds flag to all matching messages', function () {
     $stream->feed([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
         '* SEARCH 1 2 3',
-        'TAG2 OK SEARCH completed',
-        'TAG3 OK UID STORE completed',
+        'TAG3 OK SEARCH completed',
+        'TAG4 OK UID STORE completed',
     ]);
 
     $mailbox = Mailbox::make();
@@ -436,7 +848,7 @@ test('flag adds flag to all matching messages', function () {
     $count = query($mailbox)->flag(ImapFlag::Seen, '+');
 
     expect($count)->toBe(3);
-    $stream->assertWritten('TAG3 UID STORE 1:3 +FLAGS.SILENT (\Seen)');
+    $stream->assertWritten('TAG4 UID STORE 1:3 +FLAGS.SILENT (\Seen)');
 });
 
 test('flag removes flag from all matching messages', function () {
@@ -446,9 +858,10 @@ test('flag removes flag from all matching messages', function () {
     $stream->feed([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
         '* SEARCH 4 5',
-        'TAG2 OK SEARCH completed',
-        'TAG3 OK UID STORE completed',
+        'TAG3 OK SEARCH completed',
+        'TAG4 OK UID STORE completed',
     ]);
 
     $mailbox = Mailbox::make();
@@ -457,27 +870,31 @@ test('flag removes flag from all matching messages', function () {
     $count = query($mailbox)->flag(ImapFlag::Flagged, '-');
 
     expect($count)->toBe(2);
-    $stream->assertWritten('TAG3 UID STORE 4:5 -FLAGS.SILENT (\Flagged)');
+    $stream->assertWritten('TAG4 UID STORE 4:5 -FLAGS.SILENT (\Flagged)');
 });
 
-test('flag returns zero when no messages match', function () {
+test('flag returns zero when no messages match', function (bool $expunge) {
     $stream = new FakeStream;
     $stream->open();
 
     $stream->feed([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
         '* SEARCH',
-        'TAG2 OK SEARCH completed',
+        'TAG3 OK SEARCH completed',
     ]);
 
     $mailbox = Mailbox::make();
     $mailbox->connect(new ImapConnection($stream));
 
-    $count = query($mailbox)->flag(ImapFlag::Seen, '+');
+    $count = query($mailbox)->flag(ImapFlag::Seen, '+', $expunge);
 
     expect($count)->toBe(0);
-});
+    $stream->assertNotWritten('CAPABILITY');
+    $stream->assertNotWritten('STORE');
+    $stream->assertNotWritten('EXPUNGE');
+})->with([false, true]);
 
 test('markRead marks all matching messages as read', function () {
     $stream = new FakeStream;
@@ -486,9 +903,10 @@ test('markRead marks all matching messages as read', function () {
     $stream->feed([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
         '* SEARCH 1 2 3',
-        'TAG2 OK SEARCH completed',
-        'TAG3 OK UID STORE completed',
+        'TAG3 OK SEARCH completed',
+        'TAG4 OK UID STORE completed',
     ]);
 
     $mailbox = Mailbox::make();
@@ -497,7 +915,7 @@ test('markRead marks all matching messages as read', function () {
     $count = query($mailbox)->markRead();
 
     expect($count)->toBe(3);
-    $stream->assertWritten('TAG3 UID STORE 1:3 +FLAGS.SILENT (\Seen)');
+    $stream->assertWritten('TAG4 UID STORE 1:3 +FLAGS.SILENT (\Seen)');
 });
 
 test('markUnread marks all matching messages as unread', function () {
@@ -507,9 +925,10 @@ test('markUnread marks all matching messages as unread', function () {
     $stream->feed([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
         '* SEARCH 1 2',
-        'TAG2 OK SEARCH completed',
-        'TAG3 OK UID STORE completed',
+        'TAG3 OK SEARCH completed',
+        'TAG4 OK UID STORE completed',
     ]);
 
     $mailbox = Mailbox::make();
@@ -518,7 +937,7 @@ test('markUnread marks all matching messages as unread', function () {
     $count = query($mailbox)->markUnread();
 
     expect($count)->toBe(2);
-    $stream->assertWritten('TAG3 UID STORE 1:2 -FLAGS.SILENT (\Seen)');
+    $stream->assertWritten('TAG4 UID STORE 1:2 -FLAGS.SILENT (\Seen)');
 });
 
 test('markFlagged flags all matching messages', function () {
@@ -528,9 +947,10 @@ test('markFlagged flags all matching messages', function () {
     $stream->feed([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
         '* SEARCH 5 6 7 8',
-        'TAG2 OK SEARCH completed',
-        'TAG3 OK UID STORE completed',
+        'TAG3 OK SEARCH completed',
+        'TAG4 OK UID STORE completed',
     ]);
 
     $mailbox = Mailbox::make();
@@ -539,7 +959,7 @@ test('markFlagged flags all matching messages', function () {
     $count = query($mailbox)->markFlagged();
 
     expect($count)->toBe(4);
-    $stream->assertWritten('TAG3 UID STORE 5:8 +FLAGS.SILENT (\Flagged)');
+    $stream->assertWritten('TAG4 UID STORE 5:8 +FLAGS.SILENT (\Flagged)');
 });
 
 test('uid range to infinity searches with numeric upper bound', function () {
@@ -549,8 +969,9 @@ test('uid range to infinity searches with numeric upper bound', function () {
     $stream->feed([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
         '* SEARCH',
-        'TAG2 OK SEARCH completed',
+        'TAG3 OK SEARCH completed',
     ]);
 
     $mailbox = Mailbox::make();
@@ -559,7 +980,7 @@ test('uid range to infinity searches with numeric upper bound', function () {
     $messages = query($mailbox)->uid(42, INF)->get();
 
     expect($messages)->toBeEmpty();
-    $stream->assertWritten('TAG2 UID SEARCH UID 42:4294967295');
+    $stream->assertWritten('TAG3 UID SEARCH UID 42:4294967295');
 });
 
 test('search and sort keep quoted header names separate from literal values', function () {
@@ -568,39 +989,45 @@ test('search and sort keep quoted header names separate from literal values', fu
     $stream->feed([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
+        '* CAPABILITY IMAP4rev1 SORT',
+        'TAG2 OK CAPABILITY completed',
+        'TAG3 OK SELECT completed',
         '+ Ready for header value',
         '* SEARCH',
-        'TAG2 OK SEARCH completed',
-        '* CAPABILITY IMAP4rev1 SORT',
-        'TAG3 OK CAPABILITY completed',
+        'TAG4 OK SEARCH completed',
+        'TAG5 OK NOOP completed',
         '+ Ready for header value',
         '* SORT',
-        'TAG4 OK SORT completed',
+        'TAG6 OK SORT completed',
     ]);
 
     $mailbox = Mailbox::make();
     $mailbox->connect(new ImapConnection($stream));
 
-    $query = query($mailbox)->seen()->orWhere(fn ($nested) => $nested->header('X-Tag(1)', 'café'));
+    $query = query($mailbox)->seen()->orWhere(fn (ImapQueryBuilder $nested) => $nested->header('X-Tag(1)', 'café'));
     $query->count();
     $query->sortBy('date')->get();
 
-    $stream->assertWritten("TAG2 UID SEARCH CHARSET UTF-8 OR (SEEN) (HEADER \"X-TAG(1)\" {5}\r\n");
+    $stream->assertWritten("TAG4 UID SEARCH CHARSET UTF-8 OR (SEEN) (HEADER \"X-TAG(1)\" {5}\r\n");
     $stream->assertWritten("café)\r\n");
-    $stream->assertWritten("TAG4 UID SORT (DATE) UTF-8 OR (SEEN) (HEADER \"X-TAG(1)\" {5}\r\n");
+    $stream->assertWritten("TAG6 UID SORT (DATE) UTF-8 OR (SEEN) (HEADER \"X-TAG(1)\" {5}\r\n");
     $stream->assertWritten("café)\r\n");
 });
 
 test('search preserves literal values inside nested criteria', function (string $subject, string $charset) {
+    $tag = $charset ? 'TAG4' : 'TAG3';
+
     $stream = new FakeStream;
     $stream->open();
     $stream->feed([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
+        ...($charset ? ['* CAPABILITY IMAP4rev1', 'TAG2 OK CAPABILITY completed'] : []),
+        ($charset ? 'TAG3' : 'TAG2').' OK SELECT completed',
         '+ Ready for literal data',
         '+ Ready for literal data',
         '* SEARCH 1',
-        'TAG2 OK SEARCH completed',
+        "{$tag} OK SEARCH completed",
     ]);
 
     $mailbox = Mailbox::make();
@@ -614,7 +1041,7 @@ test('search preserves literal values inside nested criteria', function (string 
     expect($query->toImap())->toBe("OR (BODY {12}\r\nfirst\nsecond) (SUBJECT {10}\r\n{$subject}) HEADER MESSAGE-ID \"0\"");
     expect($query->count())->toBe(1);
 
-    $stream->assertWritten("TAG2 UID SEARCH {$charset}OR (BODY {12}\r\n");
+    $stream->assertWritten("{$tag} UID SEARCH {$charset}OR (BODY {12}\r\n");
     $stream->assertWritten("first\nsecond) (SUBJECT {10}\r\n");
     $stream->assertWritten("{$subject}) HEADER MESSAGE-ID \"0\"\r\n");
 })->with([
@@ -629,9 +1056,10 @@ test('unmarkFlagged unflags all matching messages', function () {
     $stream->feed([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
         '* SEARCH 10',
-        'TAG2 OK SEARCH completed',
-        'TAG3 OK UID STORE completed',
+        'TAG3 OK SEARCH completed',
+        'TAG4 OK UID STORE completed',
     ]);
 
     $mailbox = Mailbox::make();
@@ -640,25 +1068,29 @@ test('unmarkFlagged unflags all matching messages', function () {
     $count = query($mailbox)->unmarkFlagged();
 
     expect($count)->toBe(1);
-    $stream->assertWritten('TAG3 UID STORE 10 -FLAGS.SILENT (\Flagged)');
+    $stream->assertWritten('TAG4 UID STORE 10 -FLAGS.SILENT (\Flagged)');
 });
 
-test('an unconstrained search defaults to all messages', function () {
+test('an unconstrained search defaults to all messages without modifying the query', function () {
     $stream = new FakeStream;
     $stream->open();
     $stream->feed([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
         '* SEARCH 1 2',
-        'TAG2 OK SEARCH completed',
+        'TAG3 OK SEARCH completed',
     ]);
 
     $mailbox = Mailbox::make();
     $mailbox->connect(new ImapConnection($stream));
 
-    expect(query($mailbox)->count())->toBe(2);
+    $query = query($mailbox);
 
-    $stream->assertWritten("TAG2 UID SEARCH ALL\r\n");
+    expect($query->count())->toBe(2);
+    expect($query->isEmpty())->toBeTrue();
+
+    $stream->assertWritten("TAG3 UID SEARCH ALL\r\n");
 });
 
 test('delete rejects an empty condition group before searching', function () {
@@ -667,9 +1099,7 @@ test('delete rejects an empty condition group before searching', function () {
     $stream->feed([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
-        '* SEARCH 1 2',
-        'TAG2 OK SEARCH completed',
-        'TAG3 OK STORE completed',
+        'TAG2 OK SELECT completed',
     ]);
 
     $mailbox = Mailbox::make();
@@ -691,14 +1121,13 @@ test('sort rejects a query containing only empty groups', function () {
         'TAG1 OK Logged in',
         '* CAPABILITY IMAP4rev1 SORT',
         'TAG2 OK CAPABILITY completed',
-        '* SORT',
-        'TAG3 OK SORT completed',
+        'TAG3 OK SELECT completed',
     ]);
 
     $mailbox = Mailbox::make();
     $mailbox->connect(new ImapConnection($stream));
 
-    $query = query($mailbox)->orWhere(fn ($nested) => $nested->where(fn () => null));
+    $query = query($mailbox)->orWhere(fn (ImapQueryBuilder $nested) => $nested->where(fn () => null));
 
     expect(fn () => $query->sortBy('date')->get())->toThrow(InvalidArgumentException::class);
 
@@ -712,9 +1141,10 @@ test('delete marks all matching messages as deleted', function () {
     $stream->feed([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
         '* SEARCH 1 2 3',
-        'TAG2 OK SEARCH completed',
-        'TAG3 OK UID STORE completed',
+        'TAG3 OK SEARCH completed',
+        'TAG4 OK UID STORE completed',
     ]);
 
     $mailbox = Mailbox::make();
@@ -723,20 +1153,23 @@ test('delete marks all matching messages as deleted', function () {
     $count = query($mailbox)->delete();
 
     expect($count)->toBe(3);
-    $stream->assertWritten('TAG3 UID STORE 1:3 +FLAGS.SILENT (\Deleted)');
+    $stream->assertWritten('TAG4 UID STORE 1:3 +FLAGS.SILENT (\Deleted)');
 });
 
-test('delete with expunge also expunges folder', function () {
+test('delete with expunge only expunges matching messages', function () {
     $stream = new FakeStream;
     $stream->open();
 
     $stream->feed([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
         '* SEARCH 1 2',
-        'TAG2 OK SEARCH completed',
-        'TAG3 OK UID STORE completed',
-        'TAG4 OK EXPUNGE completed',
+        'TAG3 OK SEARCH completed',
+        '* CAPABILITY IMAP4rev1 UIDPLUS',
+        'TAG4 OK CAPABILITY completed',
+        'TAG5 OK UID STORE completed',
+        'TAG6 OK UID EXPUNGE completed',
     ]);
 
     $mailbox = Mailbox::make();
@@ -748,29 +1181,109 @@ test('delete with expunge also expunges folder', function () {
     $count = $query->delete(expunge: true);
 
     expect($count)->toBe(2);
-    $stream->assertWritten('TAG3 UID STORE 1:2 +FLAGS.SILENT (\Deleted)');
-    $stream->assertWritten('TAG4 EXPUNGE');
+    $stream->assertWritten('TAG5 UID STORE 1:2 +FLAGS.SILENT (\Deleted)');
+    $stream->assertWritten('TAG6 UID EXPUNGE 1:2');
 });
 
-test('move moves all matching messages to folder', function () {
+test('bulk delete with expunge leaves matching messages untouched when UIDPLUS is unavailable', function () {
+    $connection = ImapConnection::fake([
+        '* OK Welcome', 'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
+        '* SEARCH 2 7', 'TAG3 OK SEARCH completed',
+        '* CAPABILITY IMAP4rev1', 'TAG4 OK CAPABILITY completed',
+    ]);
+    $mailbox = new Mailbox;
+    $mailbox->connect($connection);
+
+    expect(fn () => query($mailbox)->delete(expunge: true))->toThrow(ImapCapabilityException::class, 'UIDPLUS');
+    $connection->stream()->assertNotWritten('STORE');
+    $connection->stream()->assertNotWritten('EXPUNGE');
+    $connection->disconnect();
+});
+
+test('native move removes the originals without a separate expunge', function (string $capabilities) {
     $stream = new FakeStream;
     $stream->open();
 
     $stream->feed([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
         '* SEARCH 1 2 3',
-        'TAG2 OK SEARCH completed',
-        'TAG3 OK UID MOVE completed',
+        'TAG3 OK SEARCH completed',
+        "* CAPABILITY $capabilities", 'TAG4 OK CAPABILITY completed',
+        'TAG5 OK UID MOVE completed',
     ]);
 
     $mailbox = Mailbox::make();
     $mailbox->connect(new ImapConnection($stream));
 
-    $count = query($mailbox)->move('Archive');
+    $count = query($mailbox)->move('Archive', expunge: true);
 
     expect($count)->toBe(3);
-    $stream->assertWritten('TAG3 UID MOVE 1:3 "Archive"');
+    $stream->assertWritten('TAG5 UID MOVE 1:3 "Archive"');
+    $stream->assertNotWritten('UID STORE');
+    $stream->assertNotWritten('EXPUNGE');
+})->with(['IMAP4rev1 MOVE UIDPLUS', 'IMAP4rev2']);
+
+test('move without MOVE support copies and deletes only the matching UIDs', function (bool $expunge) {
+    $connection = ImapConnection::fake([
+        '* OK Welcome', 'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
+        '* SEARCH 3 7', 'TAG3 OK SEARCH completed',
+        '* CAPABILITY IMAP4rev1 UIDPLUS', 'TAG4 OK CAPABILITY completed',
+        'TAG5 OK [COPYUID 777 3,7 42:43] COPY completed',
+        'TAG6 OK STORE completed',
+        ...($expunge ? ['TAG7 OK EXPUNGE completed'] : []),
+    ]);
+    $mailbox = Mailbox::make();
+    $mailbox->connect($connection);
+
+    expect(query($mailbox)->move('Équipe & RH', expunge: $expunge))->toBe(2);
+    $connection->stream()->assertWritten('TAG5 UID COPY 3,7 "&AMk-quipe &- RH"');
+    $connection->stream()->assertWritten('TAG6 UID STORE 3,7 +FLAGS.SILENT (\Deleted)');
+
+    if ($expunge) {
+        $connection->stream()->assertWritten('TAG7 UID EXPUNGE 3,7');
+    } else {
+        $connection->stream()->assertNotWritten('EXPUNGE');
+    }
+
+    $connection->disconnect();
+})->with([false, true]);
+
+test('move leaves the originals untouched when the fallback copy fails', function () {
+    $connection = ImapConnection::fake([
+        '* OK Welcome', 'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
+        '* SEARCH 3 7', 'TAG3 OK SEARCH completed',
+        '* CAPABILITY IMAP4rev1 UIDPLUS', 'TAG4 OK CAPABILITY completed',
+        'TAG5 NO COPY failed',
+    ]);
+    $mailbox = Mailbox::make();
+    $mailbox->connect($connection);
+
+    expect(fn () => query($mailbox)->move('Archive', expunge: true))->toThrow(ImapCommandException::class);
+    $connection->stream()->assertNotWritten('UID STORE');
+    $connection->stream()->assertNotWritten('EXPUNGE');
+    $connection->disconnect();
+});
+
+test('move requires MOVE or UIDPLUS before changing any messages', function () {
+    $connection = ImapConnection::fake([
+        '* OK Welcome', 'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
+        '* SEARCH 3 7', 'TAG3 OK SEARCH completed',
+        '* CAPABILITY IMAP4rev1 IMAP4rev2 ENABLE', 'TAG4 OK CAPABILITY completed',
+    ]);
+    $mailbox = Mailbox::make();
+    $mailbox->connect($connection);
+
+    expect(fn () => query($mailbox)->move('Archive'))->toThrow(ImapCapabilityException::class);
+    $connection->stream()->assertNotWritten('UID MOVE');
+    $connection->stream()->assertNotWritten('UID COPY');
+    $connection->stream()->assertNotWritten('UID STORE');
+    $connection->disconnect();
 });
 
 test('move returns zero when no messages match', function () {
@@ -780,8 +1293,9 @@ test('move returns zero when no messages match', function () {
     $stream->feed([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
         '* SEARCH',
-        'TAG2 OK SEARCH completed',
+        'TAG3 OK SEARCH completed',
     ]);
 
     $mailbox = Mailbox::make();
@@ -799,9 +1313,10 @@ test('copy copies all matching messages to folder', function () {
     $stream->feed([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
         '* SEARCH 4 5',
-        'TAG2 OK SEARCH completed',
-        'TAG3 OK UID COPY completed',
+        'TAG3 OK SEARCH completed',
+        'TAG4 OK UID COPY completed',
     ]);
 
     $mailbox = Mailbox::make();
@@ -810,7 +1325,7 @@ test('copy copies all matching messages to folder', function () {
     $count = query($mailbox)->copy('Backup');
 
     expect($count)->toBe(2);
-    $stream->assertWritten('TAG3 UID COPY 4:5 "Backup"');
+    $stream->assertWritten('TAG4 UID COPY 4:5 "Backup"');
 });
 
 test('copy returns zero when no messages match', function () {
@@ -820,8 +1335,9 @@ test('copy returns zero when no messages match', function () {
     $stream->feed([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
         '* SEARCH',
-        'TAG2 OK SEARCH completed',
+        'TAG3 OK SEARCH completed',
     ]);
 
     $mailbox = Mailbox::make();
@@ -832,8 +1348,36 @@ test('copy returns zero when no messages match', function () {
     expect($count)->toBe(0);
 });
 
+test('cloned queries can change filters and sorting independently on the same connection', function () {
+    $connection = ImapConnection::fake([
+        '* OK Welcome', 'TAG1 OK Logged in',
+        '* CAPABILITY IMAP4rev1 SORT', 'TAG2 OK CAPABILITY completed',
+        'TAG3 OK SELECT completed',
+        '* SORT 1 2', 'TAG4 OK SORT completed',
+        'TAG5 OK NOOP completed',
+        '* SORT 2', 'TAG6 OK SORT completed',
+    ]);
+    $mailbox = Mailbox::make();
+    $mailbox->connect($connection);
+
+    $base = query($mailbox)->sortBy('date');
+    $unseen = (clone $base)->sortBy('size')->unseen();
+
+    expect($base->uids()->all())->toBe([1, 2]);
+    expect($base->isEmpty())->toBeTrue();
+    expect($unseen->uids()->all())->toBe([2]);
+
+    $connection->stream()->assertWritten('TAG4 UID SORT (DATE) UTF-8 ALL');
+    $connection->stream()->assertWritten('TAG6 UID SORT (DATE SIZE) UTF-8 UNSEEN');
+    $connection->disconnect();
+});
+
 test('sortBy fails with incorrect string key', function () {
     query()->sortBy('invalid');
+})->throws(ValueError::class);
+
+test('sortBy fails with incorrect string direction', function () {
+    query()->sortBy('date', 'invalid');
 })->throws(ValueError::class);
 
 test('sortBy sends correct sort command with ascending order', function () {
@@ -845,8 +1389,43 @@ test('sortBy sends correct sort command with ascending order', function () {
         'TAG1 OK Logged in',
         '* CAPABILITY IMAP4rev1 SORT',
         'TAG2 OK CAPABILITY completed',
+        'TAG3 OK SELECT completed',
         '* SORT 3 1 2',
-        'TAG3 OK SORT completed',
+        'TAG4 OK SORT completed',
+        '* 1 FETCH (UID 1 FLAGS ())',
+        '* 2 FETCH (UID 2 FLAGS ())',
+        '* 3 FETCH (UID 3 FLAGS ())',
+        'TAG5 OK UID FETCH completed',
+    ]);
+
+    $mailbox = Mailbox::make();
+    $mailbox->connect(new ImapConnection($stream));
+
+    $uids = query($mailbox)
+        ->orderByUid(SortDirection::Descending)
+        ->sortBy('date')
+        ->with(MessageData::flags())
+        ->get()
+        ->map(fn (MessageInterface $message) => $message->uid())
+        ->all();
+
+    $stream->assertWritten('TAG4 UID SORT (DATE) UTF-8 ALL');
+
+    expect($uids)->toBe([3, 1, 2]);
+});
+
+test('sortBy recognizes extended SORT capabilities', function () {
+    $stream = new FakeStream;
+    $stream->open();
+
+    $stream->feed([
+        '* OK Welcome to IMAP',
+        'TAG1 OK Logged in',
+        '* CAPABILITY IMAP4rev1 SORT=DISPLAY',
+        'TAG2 OK CAPABILITY completed',
+        'TAG3 OK SELECT completed',
+        '* SORT 1',
+        'TAG4 OK SORT completed',
     ]);
 
     $mailbox = Mailbox::make();
@@ -854,7 +1433,7 @@ test('sortBy sends correct sort command with ascending order', function () {
 
     query($mailbox)->sortBy('date')->get();
 
-    $stream->assertWritten('TAG3 UID SORT (DATE) UTF-8 ALL');
+    $stream->assertWritten('TAG4 UID SORT (DATE) UTF-8 ALL');
 });
 
 test('sort sends literal search values using its existing charset', function () {
@@ -865,9 +1444,10 @@ test('sort sends literal search values using its existing charset', function () 
         'TAG1 OK Logged in',
         '* CAPABILITY IMAP4rev1 SORT',
         'TAG2 OK CAPABILITY completed',
+        'TAG3 OK SELECT completed',
         '+ Ready for literal data',
         '* SORT',
-        'TAG3 OK SORT completed',
+        'TAG4 OK SORT completed',
     ]);
 
     $mailbox = Mailbox::make();
@@ -875,7 +1455,7 @@ test('sort sends literal search values using its existing charset', function () 
 
     expect(query($mailbox)->text('café')->sortBy('date')->get())->toBeEmpty();
 
-    $stream->assertWritten("TAG3 UID SORT (DATE) UTF-8 TEXT {5}\r\n");
+    $stream->assertWritten("TAG4 UID SORT (DATE) UTF-8 TEXT {5}\r\n");
     $stream->assertWritten("café\r\n");
 });
 
@@ -888,16 +1468,67 @@ test('sortBy sends correct sort command with descending order', function () {
         'TAG1 OK Logged in',
         '* CAPABILITY IMAP4rev1 SORT',
         'TAG2 OK CAPABILITY completed',
+        'TAG3 OK SELECT completed',
         '* SORT 2 1 3',
-        'TAG3 OK SORT completed',
+        'TAG4 OK SORT completed',
     ]);
 
     $mailbox = Mailbox::make();
     $mailbox->connect(new ImapConnection($stream));
 
-    query($mailbox)->sortBy('date', 'desc')->get();
+    query($mailbox)->sortBy('date', SortDirection::Descending)->get();
 
-    $stream->assertWritten('TAG3 UID SORT (REVERSE DATE) UTF-8 ALL');
+    $stream->assertWritten('TAG4 UID SORT (REVERSE DATE) UTF-8 ALL');
+});
+
+test('sortBy sends multiple sort criteria in priority order', function () {
+    $stream = new FakeStream;
+    $stream->open();
+
+    $stream->feed([
+        '* OK Welcome to IMAP',
+        'TAG1 OK Logged in',
+        '* CAPABILITY IMAP4rev1 SORT',
+        'TAG2 OK CAPABILITY completed',
+        'TAG3 OK SELECT completed',
+        '* SORT 2 1 3',
+        'TAG4 OK SORT completed',
+    ]);
+
+    $mailbox = Mailbox::make();
+    $mailbox->connect(new ImapConnection($stream));
+
+    query($mailbox)
+        ->sortBy('subject')
+        ->sortBy('date', SortDirection::Descending)
+        ->get();
+
+    $stream->assertWritten('TAG4 UID SORT (SUBJECT REVERSE DATE) UTF-8 ALL');
+});
+
+test('orderByUid replaces server sorting', function () {
+    $stream = new FakeStream;
+    $stream->open();
+
+    $stream->feed([
+        '* OK Welcome to IMAP',
+        'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
+        '* SEARCH 3 1 2',
+        'TAG3 OK UID SEARCH completed',
+    ]);
+
+    $mailbox = Mailbox::make();
+    $mailbox->connect(new ImapConnection($stream));
+
+    $uids = query($mailbox)
+        ->sortBy('date')
+        ->orderByUid()
+        ->get()
+        ->map(fn (MessageInterface $message) => $message->uid())
+        ->all();
+
+    expect($uids)->toBe([1, 2, 3]);
 });
 
 test('sortBy works with ImapSortKey enum', function () {
@@ -909,8 +1540,9 @@ test('sortBy works with ImapSortKey enum', function () {
         'TAG1 OK Logged in',
         '* CAPABILITY IMAP4rev1 SORT',
         'TAG2 OK CAPABILITY completed',
+        'TAG3 OK SELECT completed',
         '* SORT 1 2 3',
-        'TAG3 OK SORT completed',
+        'TAG4 OK SORT completed',
     ]);
 
     $mailbox = Mailbox::make();
@@ -918,7 +1550,7 @@ test('sortBy works with ImapSortKey enum', function () {
 
     query($mailbox)->sortBy(ImapSortKey::Subject)->get();
 
-    $stream->assertWritten('TAG3 UID SORT (SUBJECT) UTF-8 ALL');
+    $stream->assertWritten('TAG4 UID SORT (SUBJECT) UTF-8 ALL');
 });
 
 test('sortBy combined with search criteria', function () {
@@ -930,16 +1562,17 @@ test('sortBy combined with search criteria', function () {
         'TAG1 OK Logged in',
         '* CAPABILITY IMAP4rev1 SORT',
         'TAG2 OK CAPABILITY completed',
+        'TAG3 OK SELECT completed',
         '* SORT 5 3',
-        'TAG3 OK SORT completed',
+        'TAG4 OK SORT completed',
     ]);
 
     $mailbox = Mailbox::make();
     $mailbox->connect(new ImapConnection($stream));
 
-    query($mailbox)->unseen()->sortBy('arrival', 'desc')->get();
+    query($mailbox)->unseen()->sortBy('arrival', SortDirection::Descending)->get();
 
-    $stream->assertWritten('TAG3 UID SORT (REVERSE ARRIVAL) UTF-8 UNSEEN');
+    $stream->assertWritten('TAG4 UID SORT (REVERSE ARRIVAL) UTF-8 UNSEEN');
 });
 
 test('sortBy throws exception when SORT capability is not available', function () {
@@ -965,18 +1598,19 @@ test('chunk orders all identifiers before paging and restores pagination', funct
     $stream->feed([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
         '* SEARCH 50 2 100 1 10',
-        'TAG2 OK SEARCH completed',
+        'TAG3 OK SEARCH completed',
     ]);
 
     $mailbox = Mailbox::make();
     $mailbox->connect(new ImapConnection($stream));
 
     $query = new MessageQuery(new Folder($mailbox, 'test'), new ImapQueryBuilder);
-    $query->setFetchOrder($order)->limit(7, 3);
+    $query->orderByUid($order)->limit(7, 3);
     $chunks = [];
 
-    $query->chunk(function ($messages, $page) use (&$chunks) {
+    $query->chunk(function (MessageCollection $messages, int $page) use (&$chunks) {
         $chunks[$page] = $messages->map->uid()->all();
 
         expect($messages->total())->toBe(5);
@@ -998,8 +1632,9 @@ test('a failed chunk callback preserves the query page and limit', function () {
     $stream->feed([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
         '* SEARCH 1 2 3',
-        'TAG2 OK SEARCH completed',
+        'TAG3 OK SEARCH completed',
     ]);
 
     $mailbox = Mailbox::make();
@@ -1045,10 +1680,10 @@ test('chunk sorts the search results only once', function (string $order) {
     };
 
     $query->identifiers = $identifiers;
-    $query->setFetchOrder($order);
+    $query->orderByUid($order);
     $processed = 0;
 
-    $query->chunk(function ($messages) use (&$processed) {
+    $query->chunk(function (MessageCollection $messages) use (&$processed) {
         $processed += $messages->count();
     }, 2);
 
@@ -1062,15 +1697,16 @@ test('get still sorts identifiers before pagination', function (string $order, a
     $stream->feed([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
         '* SEARCH 50 2 100 1 10',
-        'TAG2 OK SEARCH completed',
+        'TAG3 OK SEARCH completed',
     ]);
 
     $mailbox = Mailbox::make();
     $mailbox->connect(new ImapConnection($stream));
     $query = new MessageQuery(new Folder($mailbox, 'test'), new ImapQueryBuilder);
 
-    $messages = $query->setFetchOrder($order)->limit(2, 2)->get();
+    $messages = $query->orderByUid($order)->limit(2, 2)->get();
 
     expect($messages->map->uid()->all())->toBe($expected);
     expect($messages->total())->toBe(5);
@@ -1093,7 +1729,7 @@ test('uids returns the requested page in UID order without fetching messages', f
     $mailbox = Mailbox::make();
     $mailbox->connect(new ImapConnection($stream));
 
-    $query = (new Folder($mailbox, 'INBOX'))->messages()->unseen()->withBody()->oldest()->limit(2, 2);
+    $query = (new Folder($mailbox, 'INBOX'))->messages()->unseen()->with(MessageData::text())->orderByUid()->limit(2, 2);
 
     expect($query->uids()->all())->toBe([10, 50]);
     $stream->assertWritten('TAG3 UID SEARCH UNSEEN');
@@ -1106,9 +1742,9 @@ test('uids preserves server sort order', function () {
     $stream->feed([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
-        'TAG2 OK SELECT completed',
         '* CAPABILITY IMAP4rev1 SORT',
-        'TAG3 OK CAPABILITY completed',
+        'TAG2 OK CAPABILITY completed',
+        'TAG3 OK SELECT completed',
         '* SORT 50 2 100 1 10',
         'TAG4 OK SORT completed',
     ]);
@@ -1131,50 +1767,61 @@ test('get preserves server sort order before pagination', function () {
         'TAG1 OK Logged in',
         '* CAPABILITY IMAP4rev1 SORT',
         'TAG2 OK CAPABILITY completed',
+        'TAG3 OK SELECT completed',
         '* SORT 50 2 100 1 10',
-        'TAG3 OK SORT completed',
+        'TAG4 OK SORT completed',
         '* 1 FETCH (UID 1 FLAGS ())',
         '* 2 FETCH (UID 100 FLAGS ())',
-        'TAG4 OK FETCH completed',
+        'TAG5 OK FETCH completed',
     ]);
 
     $mailbox = Mailbox::make();
     $mailbox->connect(new ImapConnection($stream));
     $query = new MessageQuery(new Folder($mailbox, 'test'), new ImapQueryBuilder);
 
-    $messages = $query->sortBy('date')->withFlags()->limit(2, 2)->get();
+    $messages = $query->sortBy('date')->with(MessageData::flags())->limit(2, 2)->get();
 
     expect($messages->map->uid()->all())->toBe([100, 1]);
     expect($messages->total())->toBe(5);
 });
 
-test('chunk fetches metadata for each sorted page', function () {
+test('chunk fetches metadata for each sorted page even when the callback switches folders', function () {
     $stream = new FakeStream;
     $stream->open();
     $stream->feed([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
         '* SEARCH 50 2 100',
-        'TAG2 OK SEARCH completed',
+        'TAG3 OK SEARCH completed',
         '* 1 FETCH (UID 2 RFC822.SIZE 20)',
         '* 2 FETCH (UID 50 RFC822.SIZE 500)',
-        'TAG3 OK FETCH completed',
-        '* 3 FETCH (UID 100 RFC822.SIZE 1000)',
         'TAG4 OK FETCH completed',
+        'TAG5 OK SELECT completed',
+        'TAG6 OK SELECT completed',
+        '* 3 FETCH (UID 100 RFC822.SIZE 1000)',
+        'TAG7 OK FETCH completed',
     ]);
 
     $mailbox = Mailbox::make();
     $mailbox->connect(new ImapConnection($stream));
-    $query = new MessageQuery(new Folder($mailbox, 'test'), new ImapQueryBuilder);
+    $query = (new Folder($mailbox, 'INBOX'))->messages();
+    $archive = new Folder($mailbox, 'Archive');
     $chunks = [];
 
-    $query->oldest()->withSize()->chunk(function ($messages) use (&$chunks) {
-        $chunks[] = $messages->mapWithKeys(fn ($message) => [$message->uid() => $message->size()])->all();
+    $query->orderByUid()->with(MessageData::size())->chunk(function (MessageCollection $messages, int $page) use (&$chunks, $archive) {
+        $chunks[] = $messages->mapWithKeys(fn (MessageInterface $message) => [$message->uid() => $message->size()])->all();
+
+        if ($page === 1) {
+            $archive->select();
+        }
     }, 2);
 
     expect($chunks)->toBe([[2 => 20, 50 => 500], [100 => 1000]]);
-    $stream->assertWritten('TAG3 UID FETCH 2,50 (RFC822.SIZE)');
-    $stream->assertWritten('TAG4 UID FETCH 100 (RFC822.SIZE)');
+    $stream->assertWritten('TAG4 UID FETCH 2,50 (RFC822.SIZE)');
+    $stream->assertWritten('TAG5 SELECT "Archive"');
+    $stream->assertWritten('TAG6 SELECT "INBOX"');
+    $stream->assertWritten('TAG7 UID FETCH 100 (RFC822.SIZE)');
 });
 
 test('lazy defers fetching and stops when iteration stops', function () {
@@ -1185,12 +1832,11 @@ test('lazy defers fetching and stops when iteration stops', function () {
         'TAG1 OK Logged in',
         'TAG2 OK SELECT completed',
         'TAG3 OK SELECT completed',
-        'TAG4 OK SELECT completed',
         '* SEARCH 3 1 2',
-        'TAG5 OK SEARCH completed',
+        'TAG4 OK SEARCH completed',
         '* 1 FETCH (UID 1 RFC822.SIZE 10)',
         '* 2 FETCH (UID 2 RFC822.SIZE 20)',
-        'TAG6 OK FETCH completed',
+        'TAG5 OK FETCH completed',
     ]);
 
     $mailbox = Mailbox::make();
@@ -1198,16 +1844,16 @@ test('lazy defers fetching and stops when iteration stops', function () {
 
     $inbox = new Folder($mailbox, 'INBOX');
     $archive = new Folder($mailbox, 'Archive');
-    $messages = $inbox->messages()->oldest()->withSize()->lazy(2);
+    $messages = $inbox->messages()->orderByUid()->with(MessageData::size())->lazy(2);
 
     $archive->select();
     $stream->assertNotWritten('UID SEARCH');
     $stream->assertNotWritten('UID FETCH');
 
     expect($messages->first()->uid())->toBe(1);
-    $stream->assertWritten('TAG4 SELECT "INBOX"');
-    $stream->assertWritten('TAG5 UID SEARCH ALL');
-    $stream->assertWritten('TAG6 UID FETCH 1:2 (RFC822.SIZE)');
+    $stream->assertWritten('TAG3 SELECT "INBOX"');
+    $stream->assertWritten('TAG4 UID SEARCH ALL');
+    $stream->assertWritten('TAG5 UID FETCH 1:2 (RFC822.SIZE)');
     $stream->assertNotWritten('UID FETCH');
 });
 
@@ -1217,9 +1863,9 @@ test('lazy preserves server sort order across batches when messages disappear', 
     $stream->feed([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
-        'TAG2 OK SELECT completed',
         '* CAPABILITY IMAP4rev1 SORT',
-        'TAG3 OK CAPABILITY completed',
+        'TAG2 OK CAPABILITY completed',
+        'TAG3 OK SELECT completed',
         '* SORT 50 2 100',
         'TAG4 OK SORT completed',
         '* 1 FETCH (UID 50 RFC822.SIZE 500)',
@@ -1236,8 +1882,8 @@ test('lazy preserves server sort order across batches when messages disappear', 
 
     $inbox = new Folder($mailbox, 'INBOX');
     $archive = new Folder($mailbox, 'Archive');
-    $uids = $inbox->messages()->sortBy('date')->withSize()->lazy(1)
-        ->map(function ($message) use ($archive) {
+    $uids = $inbox->messages()->sortBy('date')->with(MessageData::size())->lazy(1)
+        ->map(function (MessageInterface $message) use ($archive) {
             if ($message->uid() === 50) {
                 $archive->select();
             }
@@ -1252,14 +1898,44 @@ test('lazy preserves server sort order across batches when messages disappear', 
     $stream->assertWritten('TAG9 UID FETCH 100 (RFC822.SIZE)');
 });
 
+test('chunk skips an empty batch and preserves the original page numbers and total', function () {
+    $connection = ImapConnection::fake([
+        '* OK Welcome', 'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
+        '* SEARCH 1 2 3 4', 'TAG3 OK SEARCH completed',
+        '* 1 FETCH (UID 1 FLAGS ())', 'TAG4 OK FETCH completed',
+        'TAG5 OK FETCH completed',
+        '* 2 FETCH (UID 3 FLAGS ())', 'TAG6 OK FETCH completed',
+    ]);
+    $mailbox = Mailbox::make();
+    $mailbox->connect($connection);
+    $chunks = [];
+
+    $query = query($mailbox)->orderByUid()->with(MessageData::flags());
+    $query->chunk(function (MessageCollection $messages, int $page) use (&$chunks) {
+        $chunks[$page] = $messages->map->uid()->all();
+
+        expect($messages->total())->toBe(4);
+
+        if ($page === 3) {
+            return false;
+        }
+    }, chunkSize: 1);
+
+    expect($chunks)->toBe([1 => [1], 3 => [3]]);
+    $connection->stream()->assertNotWritten('UID FETCH 4 ');
+    $connection->disconnect();
+});
+
 test('chunk skips unavailable pages without changing pagination', function (string $search, int $startChunk) {
     $stream = new FakeStream;
     $stream->open();
     $stream->feed([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
         $search,
-        'TAG2 OK SEARCH completed',
+        'TAG3 OK SEARCH completed',
     ]);
 
     $mailbox = Mailbox::make();
@@ -1286,19 +1962,21 @@ test('query can be reused with a different order after stopping chunking', funct
     $stream->feed([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
-        '* SEARCH 50 2 100 1 10',
-        'TAG2 OK SEARCH completed',
+        'TAG2 OK SELECT completed',
         '* SEARCH 50 2 100 1 10',
         'TAG3 OK SEARCH completed',
+        'TAG4 OK NOOP completed',
+        '* SEARCH 50 2 100 1 10',
+        'TAG5 OK SEARCH completed',
     ]);
 
     $mailbox = Mailbox::make();
     $mailbox->connect(new ImapConnection($stream));
     $query = new MessageQuery(new Folder($mailbox, 'test'), new ImapQueryBuilder);
-    $query->oldest()->limit(2, 2);
+    $query->orderByUid()->limit(2, 2);
     $chunks = [];
 
-    $query->chunk(function ($messages, $page) use (&$chunks) {
+    $query->chunk(function (MessageCollection $messages, int $page) use (&$chunks) {
         $chunks[$page] = $messages->map->uid()->all();
 
         return false;
@@ -1307,7 +1985,7 @@ test('query can be reused with a different order after stopping chunking', funct
     expect($chunks)->toBe([1 => [1, 2, 10]]);
     expect($query->getLimit())->toBe(2);
     expect($query->getPage())->toBe(2);
-    expect($query->newest()->get()->map->uid()->all())->toBe([10, 2]);
+    expect($query->orderByUid('desc')->get()->map->uid()->all())->toBe([10, 2]);
 });
 
 test('fetch reads fields in any response order', function (array $order) {
@@ -1327,17 +2005,24 @@ test('fetch reads fields in any response order', function (array $order) {
     $stream->feed([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
         '* SEARCH 42',
-        'TAG2 OK SEARCH completed',
+        'TAG3 OK SEARCH completed',
     ]);
-    $stream->feedRaw('* 1 FETCH ('.implode(' ', array_map(fn ($key) => $fields[$key], $order)).")\r\n");
-    $stream->feed('TAG3 OK FETCH completed');
+    $stream->feedRaw('* 1 FETCH ('.implode(' ', array_map(fn (string $key) => $fields[$key], $order)).")\r\n");
+    $stream->feed('TAG4 OK FETCH completed');
 
     $mailbox = Mailbox::make();
     $mailbox->connect(new ImapConnection($stream));
     $query = new MessageQuery(new Folder($mailbox, 'test'), new ImapQueryBuilder);
 
-    $message = $query->withFlags()->withSize()->withHeaders()->withBody()->withBodyStructure()->get()->sole();
+    $message = $query->with(
+        MessageData::flags(),
+        MessageData::size(),
+        MessageData::headers(),
+        MessageData::text(),
+        MessageData::bodyStructure(),
+    )->get()->sole();
 
     expect($message->uid())->toBe(42);
     expect($message->flags())->toBe(['\\Seen', 'custom']);
@@ -1351,33 +2036,29 @@ test('fetch reads fields in any response order', function (array $order) {
     [['body', 'flags', 'structure', 'uid', 'head', 'size']],
 ]);
 
-test('fetch preserves defaults for missing fields and zero size', function (string $fields) {
+test('fetch distinguishes missing fields from a zero size', function (string $fields, ?int $size) {
     $stream = new FakeStream;
     $stream->open();
     $stream->feed([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
-        '* SEARCH 42',
-        'TAG2 OK SEARCH completed',
         '* 1 FETCH ('.$fields.')',
-        'TAG3 OK FETCH completed',
+        'TAG2 OK FETCH completed',
     ]);
 
     $mailbox = Mailbox::make();
     $mailbox->connect(new ImapConnection($stream));
-    $query = new MessageQuery(new Folder($mailbox, 'test'), new ImapQueryBuilder);
-
-    $message = $query->withSize()->get()->sole();
+    $message = collect($mailbox->connection()->fetch(42, 'UID')->messages())->sole();
 
     expect($message->uid())->toBe(42);
     expect($message->flags())->toBe([]);
-    expect($message->size())->toBeNull();
+    expect($message->size())->toBe($size);
     expect($message->head())->toBe('');
     expect($message->body())->toBe('');
     expect($message->bodyStructure())->toBeNull();
 })->with([
-    'UID 42',
-    'UID 42 FLAGS () RFC822.SIZE 0 BODY[HEADER] "" BODY[TEXT] ""',
+    ['UID 42', null],
+    ['UID 42 FLAGS () RFC822.SIZE 0 BODY[HEADER] "" BODY[TEXT] ""', 0],
 ]);
 
 test('fetch keeps the first occurrence of duplicate fields', function () {
@@ -1386,17 +2067,23 @@ test('fetch keeps the first occurrence of duplicate fields', function () {
     $stream->feed([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
         '* SEARCH 42',
-        'TAG2 OK SEARCH completed',
+        'TAG3 OK SEARCH completed',
         '* 1 FETCH (UID 42 RFC822.SIZE 100 FLAGS (\\Seen) BODY[HEADER] "first header" BODY[TEXT] "first body" UID 99 RFC822.SIZE 200 FLAGS (\\Flagged) BODY[HEADER] "second header" BODY[TEXT] "second body")',
-        'TAG3 OK FETCH completed',
+        'TAG4 OK FETCH completed',
     ]);
 
     $mailbox = Mailbox::make();
     $mailbox->connect(new ImapConnection($stream));
     $query = new MessageQuery(new Folder($mailbox, 'test'), new ImapQueryBuilder);
 
-    $message = $query->withFlags()->withSize()->withHeaders()->withBody()->get()->sole();
+    $message = $query->with(
+        MessageData::flags(),
+        MessageData::size(),
+        MessageData::headers(),
+        MessageData::text(),
+    )->get()->sole();
 
     expect($message->uid())->toBe(42);
     expect($message->size())->toBe(100);
@@ -1411,76 +2098,25 @@ test('fetch does not confuse nested or quoted values with field names', function
     $stream->feed([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
         '* SEARCH 42',
-        'TAG2 OK SEARCH completed',
+        'TAG3 OK SEARCH completed',
         '* 1 FETCH (X-EXTRA (UID 99 RFC822.SIZE 999) X-LABEL "UID" X-HEADER "[HEADER]" BODY[1] "other body part" UID 42 RFC822.SIZE 100 BODY[HEADER] "header" BODY[TEXT] "body")',
-        'TAG3 OK FETCH completed',
+        'TAG4 OK FETCH completed',
     ]);
 
     $mailbox = Mailbox::make();
     $mailbox->connect(new ImapConnection($stream));
     $query = new MessageQuery(new Folder($mailbox, 'test'), new ImapQueryBuilder);
 
-    $message = $query->withSize()->withHeaders()->withBody()->get()->sole();
+    $message = $query->with(
+        MessageData::size(),
+        MessageData::headers(),
+        MessageData::text(),
+    )->get()->sole();
 
     expect($message->uid())->toBe(42);
     expect($message->size())->toBe(100);
     expect($message->head())->toBe('header');
     expect($message->body())->toBe('body');
-});
-
-test('fetch extracts fields without stringifying literals or nested lists', function () {
-    $literal = new class('message body') extends Literal
-    {
-        public function __toString(): string
-        {
-            throw new RuntimeException('Literal contents should not be stringified during field extraction.');
-        }
-    };
-
-    $nested = new class([new Atom('UID'), new Number('99')]) extends ListData
-    {
-        public function __toString(): string
-        {
-            throw new RuntimeException('Nested lists should not be stringified during field extraction.');
-        }
-    };
-
-    $stream = new FakeStream;
-    $stream->open();
-    $stream->feed([
-        '* OK Welcome to IMAP',
-        'TAG1 OK Logged in',
-        '* SEARCH 42',
-        'TAG2 OK SEARCH completed',
-    ]);
-
-    $connection = new class($stream) extends ImapConnection
-    {
-        public ResponseCollection $responses;
-
-        public function fetch(array|string $items, array|int $from, mixed $to = null, ImapFetchIdentifier $identifier = ImapFetchIdentifier::Uid): ResponseCollection
-        {
-            return $this->responses;
-        }
-    };
-    $connection->responses = new ResponseCollection([
-        new UntaggedResponse([
-            new Atom('*'), new Number('1'), new Atom('FETCH'),
-            new ListData([
-                new Atom('X-EXTENSION'), $nested,
-                new Atom('BODY'), new ResponseCodeData([new Atom('TEXT')]), $literal,
-                new Atom('UID'), new Number('42'),
-            ]),
-        ]),
-    ]);
-
-    $mailbox = Mailbox::make();
-    $mailbox->connect($connection);
-    $query = new MessageQuery(new Folder($mailbox, 'test'), new ImapQueryBuilder);
-
-    $message = $query->withBody()->get()->sole();
-
-    expect($message->uid())->toBe(42);
-    expect($message->body())->toBe('message body');
 });

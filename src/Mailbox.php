@@ -2,14 +2,24 @@
 
 namespace DirectoryTree\ImapEngine;
 
-use DirectoryTree\ImapEngine\Connection\ConnectionInterface;
-use DirectoryTree\ImapEngine\Connection\ImapConnection;
-use DirectoryTree\ImapEngine\Connection\Loggers\EchoLogger;
-use DirectoryTree\ImapEngine\Connection\Loggers\FileLogger;
-use DirectoryTree\ImapEngine\Connection\Streams\ImapStream;
-use DirectoryTree\ImapEngine\Connection\Tokens\Token;
-use DirectoryTree\ImapEngine\Enums\ImapAuthMechanism;
+use DirectoryTree\Imap\Authentication;
+use DirectoryTree\Imap\Capabilities;
+use DirectoryTree\Imap\Capability;
+use DirectoryTree\Imap\Collections\ResponseCollection;
+use DirectoryTree\Imap\Connection\ConnectionInterface;
+use DirectoryTree\Imap\Connection\ImapConnection;
+use DirectoryTree\Imap\Connection\Loggers\EchoLogger;
+use DirectoryTree\Imap\Connection\Loggers\FileLogger;
+use DirectoryTree\Imap\Connection\Streams\ImapStream;
+use DirectoryTree\Imap\Connection\Tokens\Token;
+use DirectoryTree\Imap\Exceptions\ImapCapabilityException;
+use DirectoryTree\Imap\Selection\OptionInterface;
+use DirectoryTree\Imap\Selection\RequiresEnablementInterface;
+use DirectoryTree\Imap\Selection\Result;
+use DirectoryTree\ImapEngine\Support\FolderPath;
 use Exception;
+use InvalidArgumentException;
+use SensitiveParameter;
 use Throwable;
 
 class Mailbox implements MailboxInterface
@@ -28,7 +38,7 @@ class Mailbox implements MailboxInterface
         'password' => '',
         'encryption' => 'ssl',
         'validate_cert' => true,
-        'authentication' => 'plain',
+        'authentication' => 'login',
         'tls' => [],
         'proxy' => [
             'socket' => null,
@@ -39,16 +49,21 @@ class Mailbox implements MailboxInterface
     ];
 
     /**
+     * The result from the currently selected folder.
+     */
+    protected ?Result $selection = null;
+
+    /**
+     * The currently selected or examined folder.
+     */
+    protected ?FolderInterface $folder = null;
+
+    /**
      * The cached mailbox capabilities.
      *
      * @see https://datatracker.ietf.org/doc/html/rfc9051#section-6.1.1
      */
-    protected ?array $capabilities = null;
-
-    /**
-     * The currently selected folder.
-     */
-    protected ?FolderInterface $selected = null;
+    protected ?Capabilities $capabilities = null;
 
     /**
      * The mailbox connection.
@@ -68,9 +83,18 @@ class Mailbox implements MailboxInterface
      */
     public function __clone(): void
     {
+        $this->reset();
+    }
+
+    /**
+     * Reset the connection state.
+     */
+    protected function reset(): void
+    {
+        $this->folder = null;
+        $this->selection = null;
         $this->connection = null;
         $this->capabilities = null;
-        $this->selected = null;
     }
 
     /**
@@ -102,10 +126,6 @@ class Mailbox implements MailboxInterface
      */
     public function config(?string $key = null, mixed $default = null): mixed
     {
-        if (is_null($key)) {
-            return $this->config;
-        }
-
         return data_get($this->config, $key, $default);
     }
 
@@ -114,7 +134,7 @@ class Mailbox implements MailboxInterface
      */
     public function connection(): ConnectionInterface
     {
-        if (! $this->connection) {
+        if (! $this->connected()) {
             $this->connect();
         }
 
@@ -132,9 +152,13 @@ class Mailbox implements MailboxInterface
     /**
      * {@inheritDoc}
      */
-    public function reconnect(): void
+    public function reconnect(#[SensitiveParameter] ?string $password = null): void
     {
         $this->disconnect();
+
+        if (! is_null($password)) {
+            $this->config['password'] = $password;
+        }
 
         $this->connect();
     }
@@ -147,6 +171,8 @@ class Mailbox implements MailboxInterface
         if ($this->connected()) {
             return;
         }
+
+        $this->reset();
 
         $debug = $this->config('debug');
 
@@ -170,7 +196,7 @@ class Mailbox implements MailboxInterface
             $this->authenticate();
         } catch (Throwable $e) {
             $this->connection->disconnect();
-            $this->connection = null;
+            $this->reset();
 
             throw $e;
         }
@@ -185,9 +211,18 @@ class Mailbox implements MailboxInterface
         $password = $this->config('password');
 
         match ($this->config('authentication')) {
-            'external' => $this->connection->authenticate($username, mechanism: ImapAuthMechanism::External),
-            'oauth' => $this->connection->authenticate($username, $password),
-            default => $this->connection->login($username, $password),
+            'login' => $this->connection->login($username, $password),
+            'external' => (new Authentication(
+                $this->connection,
+                new Authentication\External($username),
+            ))->authenticate(),
+            'xoauth2' => (new Authentication(
+                $this->connection,
+                new Authentication\XOAuth2($username, $password),
+            ))->authenticate(),
+            default => throw new InvalidArgumentException(
+                'Unsupported authentication mechanism.'
+            ),
         };
     }
 
@@ -202,7 +237,7 @@ class Mailbox implements MailboxInterface
         } catch (Exception) {
             // Do nothing.
         } finally {
-            $this->connection = null;
+            $this->reset();
         }
     }
 
@@ -213,7 +248,7 @@ class Mailbox implements MailboxInterface
     {
         // "INBOX" is a special name reserved for the user's primary mailbox.
         // See: https://datatracker.ietf.org/doc/html/rfc9051#section-5.1
-        return $this->folders()->find('INBOX');
+        return Folder::lazy($this, 'INBOX');
     }
 
     /**
@@ -221,33 +256,98 @@ class Mailbox implements MailboxInterface
      */
     public function folders(): FolderRepositoryInterface
     {
-        // Ensure the connection is established.
-        $this->connection();
-
         return new FolderRepository($this);
     }
 
     /**
      * {@inheritDoc}
      */
-    public function capabilities(): array
+    public function capabilities(): Capabilities
     {
-        return $this->capabilities ??= array_map(
-            fn (Token $token) => $token->value,
-            $this->connection()->capability()->tokensAfter(2)
+        $connection = $this->connection();
+
+        return $this->capabilities ??= Capabilities::from(
+            ...array_map(
+                fn (Token $token) => Capability::make($token->value),
+                $connection->capability()->data()
+            )
         );
     }
 
     /**
      * {@inheritDoc}
      */
-    public function select(FolderInterface $folder, bool $force = false): void
+    public function enable(string ...$capabilities): ResponseCollection
     {
-        if (! $this->selected($folder) || $force) {
-            $this->connection()->select($folder->path());
+        $current = $this->capabilities();
+        $requested = $current->toEnable(...$capabilities);
+
+        if (empty($requested)) {
+            return new ResponseCollection;
         }
 
-        $this->selected = $folder;
+        if ($this->folder) {
+            throw new ImapCapabilityException(
+                'Unable to enable capabilities while a folder is selected or examined. Reconnect before enabling them.'
+            );
+        }
+
+        $responses = $this->connection()->enable(...$requested);
+
+        $items = $current->items();
+
+        foreach ($responses->untagged('ENABLED') as $response) {
+            foreach ($response->data() as $token) {
+                $capability = Capability::make($token->value, enabled: true);
+
+                if ($current->has($capability->name())) {
+                    $items[$capability->name()] = $capability;
+                }
+            }
+        }
+
+        $this->capabilities = Capabilities::from(...array_values($items));
+
+        return $responses;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function select(FolderInterface $folder, bool $force = false, OptionInterface ...$options): Result
+    {
+        $this->prepareSelectionOptions($options);
+
+        if (! $this->selected($folder) || $force || $options) {
+            $this->folder = null;
+            $this->selection = null;
+
+            $selection = $this->connection()->select(FolderPath::encode($this, $folder->path()), ...$options);
+
+            $this->folder = $folder;
+            $this->selection = $selection;
+        }
+
+        return $this->selection;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function examine(FolderInterface $folder, OptionInterface ...$options): Result
+    {
+        $this->prepareSelectionOptions($options);
+
+        // EXAMINE replaces the server selection with a read-only one, even
+        // for the same folder. The next query must select it again.
+        $this->folder = null;
+        $this->selection = null;
+
+        $selection = $this->connection()->examine(FolderPath::encode($this, $folder->path()), ...$options);
+
+        $this->folder = $folder;
+
+        return $selection;
     }
 
     /**
@@ -255,6 +355,28 @@ class Mailbox implements MailboxInterface
      */
     public function selected(FolderInterface $folder): bool
     {
-        return $this->selected?->is($folder) ?? false;
+        return $this->selection && $this->connected() && $this->folder?->is($folder);
+    }
+
+    /**
+     * Validate and enable extensions required by selection options.
+     *
+     * @param  OptionInterface[]  $options
+     */
+    protected function prepareSelectionOptions(array $options): void
+    {
+        foreach ($options as $option) {
+            $this->capabilities()->require($option->capability());
+
+            if ($option instanceof RequiresEnablementInterface) {
+                $this->enable($option->capability());
+
+                if (! $this->capabilities()->enabled($option->capability())) {
+                    throw new ImapCapabilityException(
+                        "Unable to select folder with [{$option->capability()}]. IMAP server did not enable it."
+                    );
+                }
+            }
+        }
     }
 }

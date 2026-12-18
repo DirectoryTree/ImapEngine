@@ -1,6 +1,10 @@
 <?php
 
 use Carbon\Carbon;
+use DirectoryTree\Imap\Connection\ImapCommand;
+use DirectoryTree\Imap\Connection\ImapCommandLine;
+use DirectoryTree\Imap\Connection\ImapConnection;
+use DirectoryTree\Imap\Connection\Streams\FakeStream;
 use DirectoryTree\ImapEngine\Connection\ImapQueryBuilder;
 use DirectoryTree\ImapEngine\Connection\RawQueryKey;
 use DirectoryTree\ImapEngine\Connection\RawQueryValue;
@@ -40,8 +44,18 @@ test('subclasses inherit literal compilation', function () {
     expect($compiled->parts)->toBe(['SUBJECT ', ['{12}', "first\nsecond"]]);
 });
 
+test('cloning a builder isolates nested search conditions', function () {
+    $base = (new ImapQueryBuilder)->seen()->orWhere(fn (ImapQueryBuilder $query) => $query->flagged());
+
+    $clone = clone $base;
+    $clone->getWheres()[1]->query->unanswered();
+
+    expect($base->toImap())->toBe('OR (SEEN) (FLAGGED)');
+    expect($clone->toImap())->toBe('OR (SEEN) (FLAGGED UNANSWERED)');
+});
+
 test('compilation records the charset from nested text criteria', function (string $subject, ?string $charset) {
-    $query = (new ImapQueryBuilder)->where(fn ($nested) => $nested->subject($subject))->seen();
+    $query = (new ImapQueryBuilder)->where(fn (ImapQueryBuilder $nested) => $nested->subject($subject))->seen();
 
     expect($query->compile()->charset)->toBe($charset);
 })->with([
@@ -222,7 +236,7 @@ test('ignores an empty nested OR group', function () {
 
 test('ignores deeply nested empty groups alongside valid criteria', function () {
     $query = (new ImapQueryBuilder)
-        ->where(fn ($nested) => $nested->where(fn () => null))
+        ->where(fn (ImapQueryBuilder $nested) => $nested->where(fn () => null))
         ->orWhere('SEEN');
 
     expect($query->toImap())->toBe('SEEN');
@@ -266,6 +280,39 @@ test('compiles multiple conditions on the same column', function () {
     expect($builder->toImap())->toBe(
         'OR (SUBJECT "foo" SUBJECT "bar") (SUBJECT "baz")'
     );
+});
+
+test('preserves search strings without mailbox encoding', function (string $value) {
+    $builder = new ImapQueryBuilder;
+
+    $builder->subject($value);
+
+    expect($builder->toImap())->toBe('SUBJECT "'.$value.'"');
+})->with(['R&D', '0', '']);
+
+test('compiles international search values as byte-counted literals', function (string $value) {
+    $builder = new ImapQueryBuilder;
+
+    $builder->subject($value);
+
+    expect($builder->compile()->parts)->toBe(['SUBJECT ', ['{'.strlen($value).'}', $value]]);
+})->with(['café', '日本語', 'Привет', 'مرحبا', 'Hello 🌍', 'café "quoted" \\ path']);
+
+test('preserves literals inside nested boolean expressions', function () {
+    $builder = new ImapQueryBuilder;
+
+    $builder->subject('café')->orWhere(function (ImapQueryBuilder $query) {
+        $query->body('日本語')->whereNot('TEXT', 'مرحبا');
+    });
+
+    $lines = (new ImapCommand('TAG1', 'UID SEARCH', $builder->compile()->criteria()))->compile();
+
+    expect(array_map(fn (ImapCommandLine $line) => $line->value, $lines))->toBe([
+        'TAG1 UID SEARCH OR (SUBJECT {5}',
+        'café) (BODY {9}',
+        '日本語 NOT TEXT {10}',
+        'مرحبا)',
+    ]);
 });
 
 test('escapes double quotes in search value', function () {
@@ -352,13 +399,31 @@ test('quotes header field names containing IMAP grammar characters', function ()
     expect($builder->toImap())->toBe('HEADER "X)OR(ALL" "hello"');
 });
 
-test('converts values from utf-8 to utf-7', function () {
+test('custom search keys preserve text without applying folder encoding', function (string $value, string $expected, ?string $charset): void {
     $builder = new ImapQueryBuilder;
 
-    $builder->where(new RawQueryKey('foo'), 'Joué');
+    $builder->where(new RawQueryKey('X-CUSTOM-SEARCH'), $value);
 
-    expect($builder->toImap())->toBe('FOO "Jou&AOk-"');
+    expect($builder->toImap())->toBe('X-CUSTOM-SEARCH '.$expected)
+        ->and($builder->compile()->charset)->toBe($charset);
+})->with([
+    ['R&D', '"R&D"', null],
+    ['Joué', "{5}\r\nJoué", 'UTF-8'],
+]);
+
+test('preserves UTF-8 values in the rendered query', function () {
+    $builder = new ImapQueryBuilder;
+
+    $builder->subject('Joué');
+
+    expect($builder->toImap())->toBe("SUBJECT {5}\r\nJoué");
 });
+
+test('rejects control characters in international search values', function () {
+    $builder = new ImapQueryBuilder;
+
+    $builder->subject("café\0")->compile();
+})->throws(InvalidArgumentException::class);
 
 test('compiles UID condition without quotes', function () {
     $builder = new ImapQueryBuilder;
@@ -462,4 +527,19 @@ test('compiles a SENTSINCE condition with unquoted date', function () {
 
 test('compiles a SENTBEFORE condition with unquoted date', function () {
     expect((new ImapQueryBuilder)->sentBefore(Carbon::create(2024, 4, 4))->toImap())->toBe('SENTBEFORE 04-Apr-2024');
+});
+
+test('header names reject injected commands before writing', function () {
+    $stream = new FakeStream;
+    $stream->open();
+
+    $connection = new ImapConnection($stream);
+
+    expect(function () use ($connection) {
+        $query = (new ImapQueryBuilder)->header("Subject\r\nX1 NOOP", 'test');
+
+        $connection->search($query->compile()->criteria());
+    })->toThrow(InvalidArgumentException::class);
+
+    $stream->assertNotWritten('TAG1');
 });

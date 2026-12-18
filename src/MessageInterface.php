@@ -2,7 +2,9 @@
 
 namespace DirectoryTree\ImapEngine;
 
+use BadMethodCallException;
 use Carbon\CarbonInterface;
+use DirectoryTree\Imap\FetchedMessageData;
 use Stringable;
 use ZBateson\MailMimeParser\Header\IHeader;
 use ZBateson\MailMimeParser\IMessage;
@@ -10,6 +12,13 @@ use ZBateson\MailMimeParser\Message as MailMimeMessage;
 
 interface MessageInterface extends FlaggableInterface, Stringable
 {
+    /**
+     * Get all data fetched for the message.
+     *
+     * @throws BadMethodCallException When the message was loaded from a file.
+     */
+    public function data(): FetchedMessageData;
+
     /**
      * Get the message's identifier.
      */
@@ -19,6 +28,11 @@ interface MessageInterface extends FlaggableInterface, Stringable
      * Get the message's size in bytes (RFC822.SIZE).
      */
     public function size(): ?int;
+
+    /**
+     * Get the message modification sequence.
+     */
+    public function modSequence(): ?int;
 
     /**
      * Get the message date and time.
@@ -140,9 +154,9 @@ interface MessageInterface extends FlaggableInterface, Stringable
     public function hasBodyStructure(): bool;
 
     /**
-     * Fetch a specific body part by part number.
+     * Fetch a body section, optionally limited to a transfer-encoded byte range.
      */
-    public function bodyPart(string $partNumber, bool $peek = true): ?string;
+    public function bodyPart(string $partNumber, bool $peek = true, int $offset = 0, ?int $length = null): ?string;
 
     /**
      * Determine if the message is the same as another message.

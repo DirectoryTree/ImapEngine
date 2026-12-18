@@ -2,7 +2,12 @@
 
 namespace DirectoryTree\ImapEngine;
 
-use DirectoryTree\ImapEngine\Connection\ConnectionInterface;
+use DirectoryTree\Imap\Capabilities;
+use DirectoryTree\Imap\Collections\ResponseCollection;
+use DirectoryTree\Imap\Connection\ConnectionInterface;
+use DirectoryTree\Imap\Selection\OptionInterface;
+use DirectoryTree\Imap\Selection\Result;
+use SensitiveParameter;
 
 interface MailboxInterface
 {
@@ -27,9 +32,12 @@ interface MailboxInterface
     public function connected(): bool;
 
     /**
-     * Force a reconnection to the server.
+     * Reconnect to the same account, optionally replacing the stored password or token.
+     *
+     * A null password retains the current credentials. A replacement is retained
+     * for subsequent connections, even if authentication fails.
      */
-    public function reconnect(): void;
+    public function reconnect(#[SensitiveParameter] ?string $password = null): void;
 
     /**
      * Connect to the server.
@@ -42,7 +50,7 @@ interface MailboxInterface
     public function disconnect(): void;
 
     /**
-     * Get the mailbox's inbox folder.
+     * Get the inbox without connecting. Its attributes and delimiter are loaded on demand.
      */
     public function inbox(): FolderInterface;
 
@@ -53,15 +61,25 @@ interface MailboxInterface
 
     /**
      * Get the mailbox's capabilities.
-     *
-     * @return string[]
      */
-    public function capabilities(): array;
+    public function capabilities(): Capabilities;
+
+    /**
+     * Enable the given mailbox capabilities for the current connection.
+     *
+     * Call this before selecting or examining any folder.
+     */
+    public function enable(string ...$capabilities): ResponseCollection;
 
     /**
      * Select the given folder.
      */
-    public function select(FolderInterface $folder, bool $force = false): void;
+    public function select(FolderInterface $folder, bool $force = false, OptionInterface ...$options): Result;
+
+    /**
+     * Examine the given folder, invalidating the cached writable selection.
+     */
+    public function examine(FolderInterface $folder, OptionInterface ...$options): Result;
 
     /**
      * Determine if the given folder is selected.

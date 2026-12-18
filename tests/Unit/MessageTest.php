@@ -1,8 +1,10 @@
 <?php
 
-use DirectoryTree\ImapEngine\Connection\ImapConnection;
+use DirectoryTree\Imap\Connection\ImapConnection;
+use DirectoryTree\Imap\Connection\Streams\FakeStream;
+use DirectoryTree\Imap\Exceptions\ImapCapabilityException;
+use DirectoryTree\Imap\FetchedMessageData;
 use DirectoryTree\ImapEngine\Enums\ImapFlag;
-use DirectoryTree\ImapEngine\Exceptions\ImapCapabilityException;
 use DirectoryTree\ImapEngine\Folder;
 use DirectoryTree\ImapEngine\Mailbox;
 use DirectoryTree\ImapEngine\Message;
@@ -18,34 +20,57 @@ test('it moves message using MOVE when capable and returns the new UID', functio
         'TAG1 OK Logged in',
         '* CAPABILITY IMAP4rev1 STARTTLS MOVE AUTH=PLAIN',
         'TAG2 OK CAPABILITY completed',
-        'TAG3 OK [COPYUID 1234567890 1 42] MOVE completed',
+        'TAG3 OK SELECT completed',
+        'TAG4 OK [COPYUID 1234567890 1 42] MOVE completed',
     ]));
 
     $folder = new Folder($mailbox, 'INBOX', [], '/');
 
-    $message = new Message($folder, 1, [], 'header', 'body');
+    $message = new Message($folder, new FetchedMessageData([
+        'UID' => 1,
+        'FLAGS' => [],
+        'BODY[HEADER]' => 'header',
+        'BODY[TEXT]' => 'body',
+    ]));
 
     $newUid = $message->move('INBOX.Sent');
 
     expect($newUid)->toBe(42);
 });
 
-test('it reads the destination UID sent before the move expunge', function () {
-    $mailbox = Mailbox::make(['username' => 'foo', 'password' => 'bar']);
-    $mailbox->connect(ImapConnection::fake([
-        '* OK Welcome to IMAP',
-        'TAG1 OK Logged in',
-        '* CAPABILITY IMAP4rev1 MOVE UIDPLUS',
-        'TAG2 OK CAPABILITY completed',
+test('move reads the destination UID sent before the expunge', function () {
+    $connection = ImapConnection::fake([
+        '* OK Welcome', 'TAG1 OK Logged in',
+        '* CAPABILITY IMAP4rev1 MOVE UIDPLUS', 'TAG2 OK CAPABILITY completed',
+        'TAG3 OK SELECT completed',
         '* OK [ALERT] Mailbox almost full',
         '* Ok [CopyUid 777 7 42] Moved UIDs',
         '* 3 EXPUNGE',
-        'TAG3 OK MOVE completed',
-    ]));
-
-    $message = new Message(new Folder($mailbox, 'INBOX', [], '/'), 7, [], 'header', 'body');
+        'TAG4 OK MOVE completed',
+    ]);
+    $mailbox = Mailbox::make();
+    $mailbox->connect($connection);
+    $message = new Message(new Folder($mailbox, 'INBOX'), new FetchedMessageData(['UID' => 7]));
 
     expect($message->move('Archive'))->toBe(42);
+    $connection->stream()->assertWritten('TAG4 UID MOVE 7 "Archive"');
+    $connection->disconnect();
+});
+
+test('move returns null when the server omits COPYUID', function () {
+    $connection = ImapConnection::fake([
+        '* OK Welcome', 'TAG1 OK Logged in',
+        '* CAPABILITY IMAP4rev1 MOVE', 'TAG2 OK CAPABILITY completed',
+        'TAG3 OK SELECT completed',
+        '* 3 EXPUNGE',
+        'TAG4 OK [X-OTHER 777 7 42] MOVE completed',
+    ]);
+    $mailbox = Mailbox::make();
+    $mailbox->connect($connection);
+    $message = new Message(new Folder($mailbox, 'INBOX'), new FetchedMessageData(['UID' => 7]));
+
+    expect($message->move('Archive'))->toBeNull();
+    $connection->disconnect();
 });
 
 test('it copies and then deletes message using UIDPLUS when incapable of MOVE and returns the new UID', function () {
@@ -59,17 +84,78 @@ test('it copies and then deletes message using UIDPLUS when incapable of MOVE an
         'TAG1 OK Logged in',
         '* CAPABILITY IMAP4rev1 STARTTLS UIDPLUS AUTH=PLAIN',
         'TAG2 OK CAPABILITY completed',
-        'TAG3 OK [COPYUID 1234567890 1 123] COPY completed',
-        'TAG4 OK STORE completed',
+        'TAG3 OK SELECT completed',
+        'TAG4 OK [COPYUID 1234567890 1 123] COPY completed',
+        'TAG5 OK STORE completed',
     ]));
 
     $folder = new Folder($mailbox, 'INBOX', [], '/');
 
-    $message = new Message($folder, 1, [], 'header', 'body');
+    $message = new Message($folder, new FetchedMessageData([
+        'UID' => 1,
+        'FLAGS' => [],
+        'BODY[HEADER]' => 'header',
+        'BODY[TEXT]' => 'body',
+    ]));
 
-    $newUid = $message->move('INBOX.Sent');
+    $newUid = $message->move('INBOX.Équipe & RH');
 
     expect($newUid)->toBe(123);
+    $mailbox->connection()->stream()->assertWritten('TAG4 UID COPY 1 "INBOX.&AMk-quipe &- RH"');
+});
+
+test('it only expunges the deleted message', function () {
+    $mailbox = Mailbox::make([
+        'username' => 'foo',
+        'password' => 'bar',
+    ]);
+
+    $stream = new FakeStream;
+
+    $stream->feed([
+        '* OK Welcome to IMAP',
+        'TAG1 OK Logged in',
+        '* CAPABILITY IMAP4rev1 UIDPLUS',
+        'TAG2 OK CAPABILITY completed',
+        'TAG3 OK SELECT completed',
+        'TAG4 OK STORE completed',
+        'TAG5 OK UID EXPUNGE completed',
+    ]);
+
+    $connection = new ImapConnection($stream);
+
+    $mailbox->connect($connection);
+
+    $folder = new Folder($mailbox, 'INBOX', [], '/');
+
+    $message = new Message($folder, new FetchedMessageData([
+        'UID' => 42,
+        'FLAGS' => [],
+        'BODY[HEADER]' => 'header',
+        'BODY[TEXT]' => 'body',
+    ]));
+
+    $message->delete(expunge: true);
+
+    $stream->assertWritten('TAG3 SELECT "INBOX"');
+    $stream->assertWritten('TAG4 UID STORE 42 +FLAGS (\Deleted)');
+    $stream->assertWritten('TAG5 UID EXPUNGE 42');
+});
+
+test('deleting with expunge leaves the message untouched when UIDPLUS is unavailable', function () {
+    $connection = ImapConnection::fake([
+        '* OK Welcome', 'TAG1 OK Logged in',
+        '* CAPABILITY IMAP4rev1', 'TAG2 OK CAPABILITY completed',
+    ]);
+    $mailbox = new Mailbox;
+    $mailbox->connect($connection);
+    $message = new Message(new Folder($mailbox, 'INBOX'), new FetchedMessageData(['UID' => 42]));
+
+    expect(fn () => $message->delete(expunge: true))->toThrow(ImapCapabilityException::class, 'UIDPLUS');
+    expect($message->isDeleted())->toBeFalse();
+    $connection->stream()->assertNotWritten('STORE');
+    $connection->stream()->assertNotWritten('EXPUNGE');
+    $connection->disconnect();
 });
 
 test('it throws exception when server does not support MOVE or UIDPLUS capabilities', function () {
@@ -87,7 +173,12 @@ test('it throws exception when server does not support MOVE or UIDPLUS capabilit
 
     $folder = new Folder($mailbox, 'INBOX', [], '/');
 
-    $message = new Message($folder, 1, [], 'header', 'body');
+    $message = new Message($folder, new FetchedMessageData([
+        'UID' => 1,
+        'FLAGS' => [],
+        'BODY[HEADER]' => 'header',
+        'BODY[TEXT]' => 'body',
+    ]));
 
     $message->move('INBOX.Sent');
 })->throws(ImapCapabilityException::class);
@@ -101,14 +192,19 @@ test('it can mark and unmark a message as flagged', function () {
     $mailbox->connect(ImapConnection::fake([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
-        '* CAPABILITY IMAP4rev1 STARTTLS AUTH=PLAIN',
-        'TAG2 OK CAPABILITY completed',
+        'TAG2 OK SELECT completed',
         'TAG3 OK STORE completed',
+        'TAG4 OK STORE completed',
     ]));
 
     $folder = new Folder($mailbox, 'INBOX', [], '/');
 
-    $message = new Message($folder, 1, [], 'header', 'body');
+    $message = new Message($folder, new FetchedMessageData([
+        'UID' => 1,
+        'FLAGS' => [],
+        'BODY[HEADER]' => 'header',
+        'BODY[TEXT]' => 'body',
+    ]));
 
     expect($message->isFlagged())->toBeFalse();
     expect($message->flags())->not->toContain('\\Flagged');
@@ -126,6 +222,38 @@ test('it can mark and unmark a message as flagged', function () {
     expect($message->hasFlag(ImapFlag::Flagged))->toBeFalse();
 });
 
+test('it retains the latest flags and modification sequence returned by STORE', function (): void {
+    $mailbox = Mailbox::make([
+        'username' => 'foo',
+        'password' => 'bar',
+    ]);
+
+    $mailbox->connect(ImapConnection::fake([
+        '* OK Welcome to IMAP',
+        'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
+        '* 1 FETCH (UID 1 FLAGS (\\Seen) MODSEQ (43))',
+        '* 1 FETCH (UID 1 FLAGS (\\Seen \\Flagged) MODSEQ (44))',
+        'TAG3 OK STORE completed',
+    ]));
+
+    $folder = new Folder($mailbox, 'INBOX', [], '/');
+
+    $message = new Message($folder, new FetchedMessageData([
+        'UID' => 1,
+        'FLAGS' => [],
+        'MODSEQ' => [42],
+        'BODY[HEADER]' => 'Subject: Weekly report',
+    ]));
+
+    $parsed = $message->parse();
+    $message->markFlagged();
+
+    expect($message->flags())->toBe(['\\Seen', '\\Flagged']);
+    expect($message->modSequence())->toBe(44);
+    expect($message->parse())->toBe($parsed);
+});
+
 test('it can determine if two messages are the same', function () {
     $mailbox = Mailbox::make([
         'username' => 'foo',
@@ -141,12 +269,42 @@ test('it can determine if two messages are the same', function () {
     $folder2 = new Folder($mailbox, 'INBOX.Sent', [], '/');
 
     // Create messages with different properties
-    $message1 = new Message($folder1, 1, [], 'header1', 'body1');
-    $message2 = new Message($folder1, 1, [], 'header1', 'body1'); // Same as message1
-    $message3 = new Message($folder1, 2, [], 'header1', 'body1'); // Different UID
-    $message4 = new Message($folder2, 1, [], 'header1', 'body1'); // Different folder
-    $message5 = new Message($folder1, 1, [], 'header2', 'body1'); // Different header
-    $message6 = new Message($folder1, 1, [], 'header1', 'body2'); // Different body
+    $message1 = new Message($folder1, new FetchedMessageData([
+        'UID' => 1,
+        'FLAGS' => [],
+        'BODY[HEADER]' => 'header1',
+        'BODY[TEXT]' => 'body1',
+    ]));
+    $message2 = new Message($folder1, new FetchedMessageData([
+        'UID' => 1,
+        'FLAGS' => [],
+        'BODY[HEADER]' => 'header1',
+        'BODY[TEXT]' => 'body1',
+    ])); // Same as message1
+    $message3 = new Message($folder1, new FetchedMessageData([
+        'UID' => 2,
+        'FLAGS' => [],
+        'BODY[HEADER]' => 'header1',
+        'BODY[TEXT]' => 'body1',
+    ])); // Different UID
+    $message4 = new Message($folder2, new FetchedMessageData([
+        'UID' => 1,
+        'FLAGS' => [],
+        'BODY[HEADER]' => 'header1',
+        'BODY[TEXT]' => 'body1',
+    ])); // Different folder
+    $message5 = new Message($folder1, new FetchedMessageData([
+        'UID' => 1,
+        'FLAGS' => [],
+        'BODY[HEADER]' => 'header2',
+        'BODY[TEXT]' => 'body1',
+    ])); // Different header
+    $message6 = new Message($folder1, new FetchedMessageData([
+        'UID' => 1,
+        'FLAGS' => [],
+        'BODY[HEADER]' => 'header1',
+        'BODY[TEXT]' => 'body2',
+    ])); // Different body
 
     // Same message
     expect($message1->is($message2))->toBeTrue();
@@ -177,14 +335,13 @@ test('it serializes and unserializes the message correctly', function () {
 
     $folder = new Folder($mailbox, 'INBOX', [], '/');
 
-    $originalMessage = new Message(
-        $folder,
-        123,
-        ['\\Seen', '\\Flagged'],
-        'From: test@example.com',
-        'This is the message body content',
-        1024
-    );
+    $originalMessage = new Message($folder, new FetchedMessageData([
+        'UID' => 123,
+        'FLAGS' => ['\\Seen', '\\Flagged'],
+        'BODY[HEADER]' => 'From: test@example.com',
+        'BODY[TEXT]' => 'This is the message body content',
+        'RFC822.SIZE' => 1024,
+    ]));
 
     $serialized = serialize($originalMessage);
     $unserializedMessage = unserialize($serialized);
@@ -205,10 +362,11 @@ test('it fetches text content from body structure when body is not loaded', func
     $mailbox->connect(ImapConnection::fake([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
         '* 1 FETCH (UID 1 BODY[1] {12}',
         'Hello World!',
         ')',
-        'TAG2 OK FETCH completed',
+        'TAG3 OK FETCH completed',
     ]));
 
     $folder = new Folder($mailbox, 'INBOX', [], '/');
@@ -217,7 +375,12 @@ test('it fetches text content from body structure when body is not loaded', func
         '* 1 FETCH (BODYSTRUCTURE ("text" "plain" ("charset" "utf-8") NIL NIL "7bit" 12 1 NIL NIL NIL) UID 1)'
     );
 
-    $message = new Message($folder, 1, [], 'From: test@example.com', '', null, $bodyStructureData);
+    $message = new Message($folder, new FetchedMessageData([
+        'UID' => 1,
+        'FLAGS' => [],
+        'BODY[HEADER]' => 'From: test@example.com',
+        'BODYSTRUCTURE' => $bodyStructureData,
+    ]));
 
     expect($message->hasBody())->toBeFalse();
     expect($message->hasBodyStructure())->toBeTrue();
@@ -233,10 +396,11 @@ test('it fetches html content from body structure when body is not loaded', func
     $mailbox->connect(ImapConnection::fake([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
         '* 1 FETCH (UID 1 BODY[1] {21}',
         '<p>Hello World!</p>',
         ')',
-        'TAG2 OK FETCH completed',
+        'TAG3 OK FETCH completed',
     ]));
 
     $folder = new Folder($mailbox, 'INBOX', [], '/');
@@ -245,7 +409,12 @@ test('it fetches html content from body structure when body is not loaded', func
         '* 1 FETCH (BODYSTRUCTURE ("text" "html" ("charset" "utf-8") NIL NIL "7bit" 19 1 NIL NIL NIL) UID 1)'
     );
 
-    $message = new Message($folder, 1, [], 'From: test@example.com', '', null, $bodyStructureData);
+    $message = new Message($folder, new FetchedMessageData([
+        'UID' => 1,
+        'FLAGS' => [],
+        'BODY[HEADER]' => 'From: test@example.com',
+        'BODYSTRUCTURE' => $bodyStructureData,
+    ]));
 
     expect($message->hasBody())->toBeFalse();
     expect($message->hasBodyStructure())->toBeTrue();
@@ -263,10 +432,11 @@ test('it decodes base64 encoded content when lazy loading', function () {
     $mailbox->connect(ImapConnection::fake([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
         '* 1 FETCH (UID 1 BODY[1] {'.(strlen($encodedContent) + 2).'}',
         $encodedContent,
         ')',
-        'TAG2 OK FETCH completed',
+        'TAG3 OK FETCH completed',
     ]));
 
     $folder = new Folder($mailbox, 'INBOX', [], '/');
@@ -275,7 +445,12 @@ test('it decodes base64 encoded content when lazy loading', function () {
         '* 1 FETCH (BODYSTRUCTURE ("text" "plain" ("charset" "utf-8") NIL NIL "base64" 16 1 NIL NIL NIL) UID 1)'
     );
 
-    $message = new Message($folder, 1, [], 'From: test@example.com', '', null, $bodyStructureData);
+    $message = new Message($folder, new FetchedMessageData([
+        'UID' => 1,
+        'FLAGS' => [],
+        'BODY[HEADER]' => 'From: test@example.com',
+        'BODYSTRUCTURE' => $bodyStructureData,
+    ]));
 
     expect($message->text(fetch: true))->toBe('Hello World!');
 });
@@ -291,10 +466,11 @@ test('it decodes quoted-printable encoded content when lazy loading', function (
     $mailbox->connect(ImapConnection::fake([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
         '* 1 FETCH (UID 1 BODY[1] {'.(strlen($encodedContent) + 2).'}',
         $encodedContent,
         ')',
-        'TAG2 OK FETCH completed',
+        'TAG3 OK FETCH completed',
     ]));
 
     $folder = new Folder($mailbox, 'INBOX', [], '/');
@@ -303,7 +479,12 @@ test('it decodes quoted-printable encoded content when lazy loading', function (
         '* 1 FETCH (BODYSTRUCTURE ("text" "plain" ("charset" "utf-8") NIL NIL "quoted-printable" 14 1 NIL NIL NIL) UID 1)'
     );
 
-    $message = new Message($folder, 1, [], 'From: test@example.com', '', null, $bodyStructureData);
+    $message = new Message($folder, new FetchedMessageData([
+        'UID' => 1,
+        'FLAGS' => [],
+        'BODY[HEADER]' => 'From: test@example.com',
+        'BODYSTRUCTURE' => $bodyStructureData,
+    ]));
 
     expect($message->text(fetch: true))->toBe('Hello World!');
 });
@@ -321,10 +502,11 @@ test('it converts charset to utf-8 when lazy loading', function () {
     $mailbox->connect(ImapConnection::fake([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
         '* 1 FETCH (UID 1 BODY[1] {'.(strlen($encodedContent) + 2).'}',
         $encodedContent,
         ')',
-        'TAG2 OK FETCH completed',
+        'TAG3 OK FETCH completed',
     ]));
 
     $folder = new Folder($mailbox, 'INBOX', [], '/');
@@ -333,7 +515,12 @@ test('it converts charset to utf-8 when lazy loading', function () {
         '* 1 FETCH (BODYSTRUCTURE ("text" "plain" ("charset" "iso-8859-1") NIL NIL "7bit" 5 1 NIL NIL NIL) UID 1)'
     );
 
-    $message = new Message($folder, 1, [], 'From: test@example.com', '', null, $bodyStructureData);
+    $message = new Message($folder, new FetchedMessageData([
+        'UID' => 1,
+        'FLAGS' => [],
+        'BODY[HEADER]' => 'From: test@example.com',
+        'BODYSTRUCTURE' => $bodyStructureData,
+    ]));
 
     expect($message->text(fetch: true))->toBe($originalContent);
 });
@@ -361,7 +548,12 @@ HEAD;
 
     $body = 'Hello from parsed body!';
 
-    $message = new Message($folder, 1, [], $head, $body);
+    $message = new Message($folder, new FetchedMessageData([
+        'UID' => 1,
+        'FLAGS' => [],
+        'BODY[HEADER]' => $head,
+        'BODY[TEXT]' => $body,
+    ]));
 
     expect($message->hasBody())->toBeTrue();
     expect($message->text())->toBe('Hello from parsed body!');
@@ -376,10 +568,11 @@ test('it fetches text from multipart message body structure', function () {
     $mailbox->connect(ImapConnection::fake([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
         '* 1 FETCH (UID 1 BODY[1] {14}',
         'Hello World!',
         ')',
-        'TAG2 OK FETCH completed',
+        'TAG3 OK FETCH completed',
     ]));
 
     $folder = new Folder($mailbox, 'INBOX', [], '/');
@@ -389,7 +582,12 @@ test('it fetches text from multipart message body structure', function () {
         '* 1 FETCH (BODYSTRUCTURE (("text" "plain" ("charset" "utf-8") NIL NIL "7bit" 12 1 NIL NIL NIL) ("text" "html" ("charset" "utf-8") NIL NIL "7bit" 24 1 NIL NIL NIL) "alternative" ("boundary" "abc") NIL NIL) UID 1)'
     );
 
-    $message = new Message($folder, 1, [], 'From: test@example.com', '', null, $bodyStructureData);
+    $message = new Message($folder, new FetchedMessageData([
+        'UID' => 1,
+        'FLAGS' => [],
+        'BODY[HEADER]' => 'From: test@example.com',
+        'BODYSTRUCTURE' => $bodyStructureData,
+    ]));
 
     expect($message->hasBody())->toBeFalse();
     expect($message->hasBodyStructure())->toBeTrue();
@@ -405,10 +603,11 @@ test('it fetches html from multipart message body structure', function () {
     $mailbox->connect(ImapConnection::fake([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
         '* 1 FETCH (UID 1 BODY[2] {21}',
         '<p>Hello World!</p>',
         ')',
-        'TAG2 OK FETCH completed',
+        'TAG3 OK FETCH completed',
     ]));
 
     $folder = new Folder($mailbox, 'INBOX', [], '/');
@@ -418,7 +617,12 @@ test('it fetches html from multipart message body structure', function () {
         '* 1 FETCH (BODYSTRUCTURE (("text" "plain" ("charset" "utf-8") NIL NIL "7bit" 12 1 NIL NIL NIL) ("text" "html" ("charset" "utf-8") NIL NIL "7bit" 19 1 NIL NIL NIL) "alternative" ("boundary" "abc") NIL NIL) UID 1)'
     );
 
-    $message = new Message($folder, 1, [], 'From: test@example.com', '', null, $bodyStructureData);
+    $message = new Message($folder, new FetchedMessageData([
+        'UID' => 1,
+        'FLAGS' => [],
+        'BODY[HEADER]' => 'From: test@example.com',
+        'BODYSTRUCTURE' => $bodyStructureData,
+    ]));
 
     expect($message->html(fetch: true))->toBe('<p>Hello World!</p>');
 });
@@ -429,25 +633,30 @@ test('it fetches body structure automatically when not preloaded', function () {
         'password' => 'bar',
     ]);
 
-    // This simulates a message fetched without withBodyStructure(), then accessing text()
+    // This simulates a message fetched without its body structure, then accessing text().
     // The server will respond with: 1) body structure fetch, 2) body part fetch
     $mailbox->connect(ImapConnection::fake([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
         // Response for BODYSTRUCTURE fetch
         '* 1 FETCH (UID 1 BODYSTRUCTURE ("text" "plain" ("charset" "utf-8") NIL NIL "7bit" 12 1 NIL NIL NIL))',
-        'TAG2 OK FETCH completed',
+        'TAG3 OK FETCH completed',
         // Response for BODY[1] fetch
         '* 1 FETCH (UID 1 BODY[1] {14}',
         'Hello World!',
         ')',
-        'TAG3 OK FETCH completed',
+        'TAG4 OK FETCH completed',
     ]));
 
     $folder = new Folder($mailbox, 'INBOX', [], '/');
 
-    // Message created without body structure data - simulates fetching without withBodyStructure()
-    $message = new Message($folder, 1, [], 'From: test@example.com', '');
+    // Message created without body structure data.
+    $message = new Message($folder, new FetchedMessageData([
+        'UID' => 1,
+        'FLAGS' => [],
+        'BODY[HEADER]' => 'From: test@example.com',
+    ]));
 
     expect($message->hasBody())->toBeFalse();
     expect($message->hasBodyStructure())->toBeFalse();
@@ -465,19 +674,24 @@ test('it fetches body structure automatically for html when not preloaded', func
     $mailbox->connect(ImapConnection::fake([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
         // Response for BODYSTRUCTURE fetch
         '* 1 FETCH (UID 1 BODYSTRUCTURE ("text" "html" ("charset" "utf-8") NIL NIL "7bit" 19 1 NIL NIL NIL))',
-        'TAG2 OK FETCH completed',
+        'TAG3 OK FETCH completed',
         // Response for BODY[1] fetch
         '* 1 FETCH (UID 1 BODY[1] {21}',
         '<p>Hello World!</p>',
         ')',
-        'TAG3 OK FETCH completed',
+        'TAG4 OK FETCH completed',
     ]));
 
     $folder = new Folder($mailbox, 'INBOX', [], '/');
 
-    $message = new Message($folder, 1, [], 'From: test@example.com', '');
+    $message = new Message($folder, new FetchedMessageData([
+        'UID' => 1,
+        'FLAGS' => [],
+        'BODY[HEADER]' => 'From: test@example.com',
+    ]));
 
     expect($message->hasBodyStructure())->toBeFalse();
     expect($message->html(fetch: true))->toBe('<p>Hello World!</p>');
@@ -494,10 +708,11 @@ test('it fetches attachments from body structure', function () {
     $mailbox->connect(ImapConnection::fake([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
-        '* 1 FETCH (UID 1 BODY[2] {'.(strlen($encodedContent) + 2).'}',
+        'TAG2 OK Selected',
+        '* 1 FETCH (UID 1 BODY[2]<0> {'.(strlen($encodedContent) + 2).'}',
         $encodedContent,
         ')',
-        'TAG2 OK FETCH completed',
+        'TAG3 OK FETCH completed',
     ]));
 
     $folder = new Folder($mailbox, 'INBOX', [], '/');
@@ -507,7 +722,12 @@ test('it fetches attachments from body structure', function () {
         '* 1 FETCH (BODYSTRUCTURE (("text" "plain" ("charset" "utf-8") NIL NIL "7bit" 100 5 NIL NIL NIL) ("application" "pdf" ("name" "document.pdf") NIL NIL "base64" 5000 NIL ("attachment" ("filename" "document.pdf")) NIL NIL) "mixed" ("boundary" "abc") NIL NIL) UID 1)'
     );
 
-    $message = new Message($folder, 1, [], 'From: test@example.com', '', null, $bodyStructureData);
+    $message = new Message($folder, new FetchedMessageData([
+        'UID' => 1,
+        'FLAGS' => [],
+        'BODY[HEADER]' => 'From: test@example.com',
+        'BODYSTRUCTURE' => $bodyStructureData,
+    ]));
 
     expect($message->hasBody())->toBeFalse();
     expect($message->hasBodyStructure())->toBeTrue();
@@ -535,7 +755,11 @@ test('it fetches attachments without a content disposition from body structure',
         '* 1 FETCH (BODYSTRUCTURE (("text" "plain" ("charset" "utf-8") NIL NIL "7bit" 100 5 NIL NIL NIL) ("application" "pdf" ("name" "document.pdf") NIL NIL "base64" 5000 NIL NIL NIL NIL) "mixed" ("boundary" "abc") NIL NIL) UID 1)'
     );
 
-    $message = new Message($folder, 1, [], 'From: test@example.com', '', null, $bodyStructureData);
+    $message = new Message($folder, new FetchedMessageData([
+        'UID' => 1,
+        'BODY[HEADER]' => 'From: test@example.com',
+        'BODYSTRUCTURE' => $bodyStructureData,
+    ]));
 
     $attachments = $message->attachments(fetch: true);
 
@@ -543,6 +767,52 @@ test('it fetches attachments without a content disposition from body structure',
     expect($attachments[0]->filename())->toBe('document.pdf');
     expect($attachments[0]->contentType())->toBe('application/pdf');
     expect($attachments[0]->contentDisposition())->toBeNull();
+});
+
+test('fetching the full text after reading the headers updates the parsed message', function () {
+    $connection = ImapConnection::fake([
+        '* OK Welcome', 'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
+        '* 1 FETCH (UID 7 BODY[TEXT] "Meeting at noon")',
+        'TAG3 OK FETCH completed',
+    ]);
+    $mailbox = Mailbox::make();
+    $mailbox->connect($connection);
+    $message = new Message(new Folder($mailbox, 'INBOX'), new FetchedMessageData([
+        'UID' => 7,
+        'BODY[HEADER]' => 'Subject: Weekly report',
+    ]));
+
+    expect($message->subject())->toBe('Weekly report');
+    expect($message->bodyPart('TEXT'))->toBe('Meeting at noon');
+    expect($message->text())->toBe('Meeting at noon');
+    expect($message->subject())->toBe('Weekly report');
+    $connection->disconnect();
+});
+
+test('partial and identical body fetches reuse the parsed message', function () {
+    $connection = ImapConnection::fake([
+        '* OK Welcome', 'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
+        '* 1 FETCH (UID 7 BODY[TEXT]<0> "Meet")',
+        'TAG3 OK FETCH completed',
+        '* 1 FETCH (UID 7 BODY[TEXT] "Meeting at noon")',
+        'TAG4 OK FETCH completed',
+    ]);
+    $mailbox = Mailbox::make();
+    $mailbox->connect($connection);
+    $message = new Message(new Folder($mailbox, 'INBOX'), new FetchedMessageData([
+        'UID' => 7,
+        'BODY[HEADER]' => 'Subject: Weekly report',
+        'BODY[TEXT]' => 'Meeting at noon',
+    ]));
+    $parsed = $message->parse();
+
+    expect($message->bodyPart('TEXT', length: 4))->toBe('Meet');
+    expect($message->parse())->toBe($parsed);
+    expect($message->bodyPart('TEXT', peek: false))->toBe('Meeting at noon');
+    expect($message->parse())->toBe($parsed);
+    $connection->disconnect();
 });
 
 test('it fetches headers from server', function () {
@@ -556,16 +826,20 @@ test('it fetches headers from server', function () {
     $mailbox->connect(ImapConnection::fake([
         '* OK Welcome to IMAP',
         'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
         '* 1 FETCH (UID 1 BODY[HEADER] {'.strlen($headers).'}',
         $headers,
         ')',
-        'TAG2 OK FETCH completed',
+        'TAG3 OK FETCH completed',
     ]));
 
     $folder = new Folder($mailbox, 'INBOX', [], '/');
 
     // Create a message with just the UID - no headers or body
-    $message = new Message($folder, 1, [], '', '');
+    $message = new Message($folder, new FetchedMessageData([
+        'UID' => 1,
+        'FLAGS' => [],
+    ]));
 
     expect($message->hasHead())->toBeFalse();
     expect($message->hasBody())->toBeFalse();
