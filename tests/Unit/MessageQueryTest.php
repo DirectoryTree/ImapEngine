@@ -1239,8 +1239,8 @@ test('move without MOVE support copies and deletes only the matching UIDs', func
     $mailbox = Mailbox::make();
     $mailbox->connect($connection);
 
-    expect(query($mailbox)->move('Archive', expunge: $expunge))->toBe(2);
-    $connection->stream()->assertWritten('TAG5 UID COPY 3,7 "Archive"');
+    expect(query($mailbox)->move('Équipe & RH', expunge: $expunge))->toBe(2);
+    $connection->stream()->assertWritten('TAG5 UID COPY 3,7 "&AMk-quipe &- RH"');
     $connection->stream()->assertWritten('TAG6 UID STORE 3,7 +FLAGS.SILENT (\Deleted)');
 
     if ($expunge) {

@@ -399,13 +399,17 @@ test('quotes header field names containing IMAP grammar characters', function ()
     expect($builder->toImap())->toBe('HEADER "X)OR(ALL" "hello"');
 });
 
-test('converts values from utf-8 to utf-7', function () {
+test('custom search keys preserve text without applying folder encoding', function (string $value, string $expected, ?string $charset): void {
     $builder = new ImapQueryBuilder;
 
-    $builder->where(new RawQueryKey('foo'), 'Joué');
+    $builder->where(new RawQueryKey('X-CUSTOM-SEARCH'), $value);
 
-    expect($builder->toImap())->toBe('FOO "Jou&AOk-"');
-});
+    expect($builder->toImap())->toBe('X-CUSTOM-SEARCH '.$expected)
+        ->and($builder->compile()->charset)->toBe($charset);
+})->with([
+    ['R&D', '"R&D"', null],
+    ['Joué', "{5}\r\nJoué", 'UTF-8'],
+]);
 
 test('preserves UTF-8 values in the rendered query', function () {
     $builder = new ImapQueryBuilder;

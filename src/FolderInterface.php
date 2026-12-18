@@ -23,7 +23,7 @@ interface FolderInterface
     public function connection(bool $refresh = false): ConnectionInterface;
 
     /**
-     * Get the folder path.
+     * Get the full folder path in UTF-8.
      */
     public function path(): string;
 

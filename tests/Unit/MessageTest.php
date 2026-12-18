@@ -98,9 +98,10 @@ test('it copies and then deletes message using UIDPLUS when incapable of MOVE an
         'BODY[TEXT]' => 'body',
     ]));
 
-    $newUid = $message->move('INBOX.Sent');
+    $newUid = $message->move('INBOX.Équipe & RH');
 
     expect($newUid)->toBe(123);
+    $mailbox->connection()->stream()->assertWritten('TAG4 UID COPY 1 "INBOX.&AMk-quipe &- RH"');
 });
 
 test('it only expunges the deleted message', function () {

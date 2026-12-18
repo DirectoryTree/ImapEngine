@@ -21,6 +21,7 @@ use DirectoryTree\ImapEngine\Pagination\Cursor;
 use DirectoryTree\ImapEngine\Pagination\CursorPaginator;
 use DirectoryTree\ImapEngine\Pagination\LengthAwarePaginator;
 use DirectoryTree\ImapEngine\Support\Enum;
+use DirectoryTree\ImapEngine\Support\FolderPath;
 use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Collection;
 use Illuminate\Support\ItemNotFoundException;
@@ -118,8 +119,13 @@ class MessageQuery implements MessageQueryInterface
      */
     public function append(string $message, mixed $flags = null, ?DateTimeInterface $date = null): AppendResult
     {
-        return $this->folder->mailbox()->connection()->append(
-            $this->folder->path(), $message, (array) Enum::values($flags), $date,
+        $mailbox = $this->folder->mailbox();
+
+        return $mailbox->connection()->append(
+            FolderPath::encode($mailbox, $this->folder->path()),
+            $message,
+            (array) Enum::values($flags),
+            $date,
         );
     }
 
@@ -320,12 +326,14 @@ class MessageQuery implements MessageQueryInterface
             return 0;
         }
 
-        $capabilities = $this->folder->mailbox()->capabilities();
+        $mailbox = $this->folder->mailbox();
+        $capabilities = $mailbox->capabilities();
+        $destination = FolderPath::encode($mailbox, $folder);
 
         if ($capabilities->supports('MOVE')) {
-            $this->folder->connection()->move($uids, $folder);
+            $this->folder->connection()->move($uids, $destination);
         } elseif ($capabilities->supports('UIDPLUS')) {
-            $this->folder->connection()->copy($uids, $folder);
+            $this->folder->connection()->copy($uids, $destination);
 
             $this->destroy($uids, $expunge);
         } else {
@@ -348,7 +356,9 @@ class MessageQuery implements MessageQueryInterface
             return 0;
         }
 
-        $this->folder->connection()->copy($uids, $folder);
+        $destination = FolderPath::encode($this->folder->mailbox(), $folder);
+
+        $this->folder->connection()->copy($uids, $destination);
 
         return count($uids);
     }
@@ -482,15 +492,11 @@ class MessageQuery implements MessageQueryInterface
         $compiled = $this->compile();
 
         $criteria = $compiled->criteria();
+        $charset = $compiled->charset;
 
-        $mailbox = $this->folder->mailbox();
-
-        $charset = match (true) {
-            $compiled->charset === null => null,
-            $mailbox->capabilities()->enabled('UTF8=ACCEPT') => null,
-            $mailbox->capabilities()->usesImap4Rev2() => null,
-            default => $compiled->charset,
-        };
+        if ($charset !== null && $this->folder->mailbox()->capabilities()->usesUtf8()) {
+            $charset = null;
+        }
 
         $result = $this->folder->connection(refresh: true)->search($criteria, $charset);
 

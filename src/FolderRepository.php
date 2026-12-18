@@ -3,8 +3,8 @@
 namespace DirectoryTree\ImapEngine;
 
 use DirectoryTree\Imap\Connection\Responses\UntaggedResponse;
-use DirectoryTree\Imap\Support\Str;
 use DirectoryTree\ImapEngine\Collections\FolderCollection;
+use DirectoryTree\ImapEngine\Support\FolderPath;
 
 class FolderRepository implements FolderRepositoryInterface
 {
@@ -56,7 +56,7 @@ class FolderRepository implements FolderRepositoryInterface
     public function create(string $path): FolderInterface
     {
         $this->mailbox->connection()->create(
-            Str::toImapUtf7($path)
+            FolderPath::encode($this->mailbox, $path)
         );
 
         return $this->find($path);
@@ -81,12 +81,16 @@ class FolderRepository implements FolderRepositoryInterface
             return $item->toImap();
         }, $this->dataItems);
 
-        $responses = $this->mailbox->connection()->list($reference, Str::toImapUtf7($match), return: $return);
+        $responses = $this->mailbox->connection()->list(
+            FolderPath::encode($this->mailbox, $reference ?? ''),
+            FolderPath::encode($this->mailbox, $match ?? '*'),
+            return: $return,
+        );
 
         return collect($responses->untagged('LIST'))->map(
-            fn (UntaggedResponse $response) => new Folder(
+            fn (UntaggedResponse $response): Folder => new Folder(
                 mailbox: $this->mailbox,
-                path: $response->tokenAt(4)->value,
+                path: FolderPath::decode($this->mailbox, $response->tokenAt(4)->value),
                 attributes: $response->tokenAt(2)->values(),
                 delimiter: $response->tokenAt(3)->value,
             )

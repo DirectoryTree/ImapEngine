@@ -25,22 +25,101 @@ test('manually constructed folders use their default metadata without connecting
     expect($mailbox->connected())->toBeFalse();
 });
 
-test('lazy folders load their metadata once using the original IMAP path', function () {
+test('lazy folders encode their UTF-8 path only when loading metadata', function (): void {
     $connection = ImapConnection::fake([
         '* OK Welcome', 'TAG1 OK LOGIN completed',
-        '* LIST (\\HasNoChildren) "." "Archive.&AMk-quipe &- RH"', 'TAG2 OK LIST completed',
+        '* CAPABILITY IMAP4rev1', 'TAG2 OK CAPABILITY completed',
+        '* LIST (\\HasNoChildren) "." "Archive.&AMk-quipe &- RH"', 'TAG3 OK LIST completed',
     ]);
     $mailbox = new ScriptedMailbox($connection);
-    $folder = Folder::lazy($mailbox, 'Archive.&AMk-quipe &- RH');
+    $folder = Folder::lazy($mailbox, 'Archive.Équipe & RH');
 
-    expect($folder->path())->toBe('Archive.&AMk-quipe &- RH');
+    expect($folder->path())->toBe('Archive.Équipe & RH');
     expect($mailbox->connected())->toBeFalse();
 
     expect($folder->name())->toBe('Équipe & RH');
     expect($folder->attributes())->toBe(['\\HasNoChildren']);
     expect($folder->delimiter())->toBe('.');
-    $connection->stream()->assertWritten('TAG2 LIST "" "Archive.&AMk-quipe &- RH"');
+    expect($folder->toArray()['path'])->toBe('Archive.Équipe & RH');
+    $connection->stream()->assertWritten('TAG3 LIST "" "Archive.&AMk-quipe &- RH"');
     $connection->disconnect();
+});
+
+test('lazy UTF-8 folders preserve names that look like modified UTF-7', function (): void {
+    $connection = ImapConnection::fake([
+        '* OK Welcome', 'TAG1 OK Logged in',
+        '* CAPABILITY IMAP4rev1 ENABLE UTF8=ACCEPT', 'TAG2 OK CAPABILITY completed',
+        '* ENABLED UTF8=ACCEPT', 'TAG3 OK ENABLE completed',
+        '* LIST (\\HasNoChildren) "." "Archive.&AMk- &-"', 'TAG4 OK LIST completed',
+    ]);
+    $mailbox = Mailbox::make();
+    $mailbox->connect($connection);
+    $mailbox->enable('UTF8=ACCEPT');
+
+    $folder = Folder::lazy($mailbox, 'Archive.&AMk- &-');
+
+    expect($folder->name())->toBe('&AMk- &-')
+        ->and($folder->attributes())->toBe(['\\HasNoChildren']);
+    $connection->stream()->assertWritten('TAG4 LIST "" "Archive.&AMk- &-"');
+});
+
+test('lazy folders retry failed lookups and cache empty attributes', function (): void {
+    $connection = ImapConnection::fake([
+        '* OK Welcome', 'TAG1 OK LOGIN completed',
+        'TAG2 NO LIST failed',
+        '* LIST () "." "INBOX"', 'TAG3 OK LIST completed',
+    ]);
+    $inbox = (new ScriptedMailbox($connection))->inbox();
+
+    expect(fn (): string => $inbox->delimiter())->toThrow(ImapCommandException::class);
+
+    expect($inbox->attributes())->toBe([])
+        ->and($inbox->delimiter())->toBe('.')
+        ->and($inbox->attributes())->toBe([]);
+
+    $connection->stream()->assertWritten('TAG2 LIST "" "INBOX"');
+    $connection->stream()->assertWritten('TAG3 LIST "" "INBOX"');
+    $connection->stream()->assertNotWritten('TAG4 LIST');
+    $connection->disconnect();
+});
+
+test('serialized folders retain loaded metadata without reconnecting', function (): void {
+    $connection = ImapConnection::fake([
+        '* OK Welcome', 'TAG1 OK LOGIN completed',
+        '* LIST (\\HasChildren) "." "INBOX"', 'TAG2 OK LIST completed',
+    ]);
+    $inbox = (new ScriptedMailbox($connection))->inbox();
+
+    expect($inbox->attributes())->toBe(['\\HasChildren']);
+    $connection->disconnect();
+
+    $restored = unserialize(serialize($inbox));
+
+    expect($restored->attributes())->toBe(['\\HasChildren'])
+        ->and($restored->delimiter())->toBe('.')
+        ->and($restored->mailbox()->connected())->toBeFalse();
+});
+
+test('cloned lazy folders load metadata independently', function (): void {
+    $dedicated = ImapConnection::fake([
+        '* OK Welcome', 'TAG1 OK LOGIN completed',
+        '* LIST () "." "Archive.Sent"', 'TAG2 OK LIST completed',
+    ]);
+    $original = ImapConnection::fake([
+        '* OK Welcome', 'TAG1 OK LOGIN completed',
+        '* LIST (\\HasNoChildren) "." "Archive.Sent"', 'TAG2 OK LIST completed',
+    ]);
+    $folder = Folder::lazy(new ScriptedMailbox($dedicated, $original), 'Archive.Sent');
+    $clone = clone $folder;
+
+    expect($clone->name())->toBe('Sent')
+        ->and($folder->mailbox()->connected())->toBeFalse();
+
+    expect($folder->attributes())->toBe(['\\HasNoChildren'])
+        ->and($clone->attributes())->toBe([]);
+
+    $dedicated->disconnect();
+    $original->disconnect();
 });
 
 test('cloning a folder opens an independent connection only when needed', function () {
@@ -76,11 +155,12 @@ test('folder idle retrieves arrivals while events only delivers notifications', 
     $application = new FakeStream;
     $application->feed([
         '* OK Welcome', 'TAG1 OK LOGIN completed',
-        '* OK [UIDVALIDITY 1]', '* OK [UIDNEXT 10]', 'TAG2 OK SELECT completed',
-        'TAG3 OK NOOP completed',
-        '* SEARCH 7 9', 'TAG4 OK SEARCH completed',
-        '* 2 FETCH (UID 7 FLAGS (\\Seen))', '* 3 FETCH (UID 9 FLAGS ())', 'TAG5 OK FETCH completed',
-        '* BYE Logging out', 'TAG6 OK LOGOUT completed',
+        '* CAPABILITY IMAP4rev1', 'TAG2 OK CAPABILITY completed',
+        '* OK [UIDVALIDITY 1]', '* OK [UIDNEXT 10]', 'TAG3 OK SELECT completed',
+        'TAG4 OK NOOP completed',
+        '* SEARCH 7 9', 'TAG5 OK SEARCH completed',
+        '* 2 FETCH (UID 7 FLAGS (\\Seen))', '* 3 FETCH (UID 9 FLAGS ())', 'TAG6 OK FETCH completed',
+        '* BYE Logging out', 'TAG7 OK LOGOUT completed',
     ]);
     $watching = new FakeStream;
     $watching->feed([
@@ -90,7 +170,7 @@ test('folder idle retrieves arrivals while events only delivers notifications', 
         '+ idling', '* 3 EXISTS',
     ]);
     $mailbox = new ScriptedMailbox(new ImapConnection($watching), new ImapConnection($application));
-    $folder = new Folder($mailbox, 'Archive/&AMk-quipe &- RH');
+    $folder = new Folder($mailbox, 'Archive/Équipe & RH');
     $received = [];
     $uids = [];
 
@@ -118,16 +198,17 @@ test('folder idle retrieves arrivals while events only delivers notifications', 
         expect($uids)->toBe($retrieve ? [7, 9] : []);
         expect($application->opened())->toBe($retrieve);
         expect($watching->opened())->toBeFalse();
-        $application->assertNotWritten('CAPABILITY');
         $watching->assertWritten('TAG2 CAPABILITY');
         $watching->assertWritten('TAG3 SELECT "Archive/&AMk-quipe &- RH"');
         $watching->assertNotWritten('LIST');
         if ($retrieve) {
-            $application->assertWritten('TAG2 SELECT "Archive/&AMk-quipe &- RH"');
+            $application->assertWritten('TAG2 CAPABILITY');
+            $application->assertWritten('TAG3 SELECT "Archive/&AMk-quipe &- RH"');
             $application->assertWritten('UID FETCH');
             $application->assertWritten('SEEN');
         } else {
             $application->assertNotWritten('LOGIN');
+            $application->assertNotWritten('CAPABILITY');
         }
         $watching->assertNotWritten('FETCH');
         $watching->assertNotWritten('LOGOUT');
@@ -287,53 +368,14 @@ test('examining a folder excludes updates from the previous folder', function ()
     $connection->disconnect();
 });
 
-test('it properly decodes name from UTF-7', function () {
+test('manually constructed folders treat their path as UTF-8', function (string $name): void {
     $mailbox = Mailbox::make();
+    $folder = new Folder($mailbox, "[Gmail]/{$name}");
 
-    // Create a folder with a UTF-7 encoded name.
-    $folder = new Folder(
-        mailbox: $mailbox,
-        path: '[Gmail]/&BBoEPgRABDcEOAQ9BDA-',
-        attributes: ['\\HasNoChildren'],
-        delimiter: '/'
-    );
-
-    // The name should be decoded to UTF-8.
-    expect($folder->name())->toBe('Корзина');
-
-    // The path should remain as is (UTF-7 encoded).
-    expect($folder->path())->toBe('[Gmail]/&BBoEPgRABDcEOAQ9BDA-');
-});
-
-test('it preserves existing UTF-8 characters in folder names', function () {
-    $mailbox = Mailbox::make();
-
-    // Create a folder with a name that already contains UTF-8 characters.
-    $utf8FolderName = 'Привет';
-
-    $folder = new Folder(
-        mailbox: $mailbox,
-        path: '[Gmail]/'.$utf8FolderName,
-        attributes: ['\\HasNoChildren'],
-        delimiter: '/'
-    );
-
-    // The name should remain unchanged
-    expect($folder->name())->toBe($utf8FolderName);
-
-    // Test with a mix of UTF-8 characters from different languages.
-    $mixedUtf8FolderName = 'Привет_你好_こんにちは';
-
-    $mixedFolder = new Folder(
-        mailbox: $mailbox,
-        path: '[Gmail]/'.$mixedUtf8FolderName,
-        attributes: ['\\HasNoChildren'],
-        delimiter: '/'
-    );
-
-    // The name should remain unchanged.
-    expect($mixedFolder->name())->toBe($mixedUtf8FolderName);
-});
+    expect($folder->path())->toBe("[Gmail]/{$name}")
+        ->and($folder->name())->toBe($name)
+        ->and($mailbox->connected())->toBeFalse();
+})->with(['Привет', 'Привет_你好_こんにちは', '&AMk- &-']);
 
 test('it returns quota data for the mailbox', function () {
     $mailbox = Mailbox::make([

@@ -7,8 +7,8 @@ use DirectoryTree\Imap\Connection\ConnectionInterface;
 use DirectoryTree\Imap\ExpungeResult;
 use DirectoryTree\Imap\Selection\OptionInterface;
 use DirectoryTree\Imap\Selection\Result;
-use DirectoryTree\Imap\Support\Str;
 use DirectoryTree\ImapEngine\Connection\ImapQueryBuilder;
+use DirectoryTree\ImapEngine\Support\FolderPath;
 use Illuminate\Contracts\Support\Arrayable;
 use JsonSerializable;
 
@@ -17,9 +17,9 @@ class Folder implements Arrayable, FolderInterface, JsonSerializable
     use ComparesFolders;
 
     /**
-     * Whether the folder's attributes and delimiter are available.
+     * The folder's cached attributes and hierarchy delimiter.
      */
-    protected bool $metadataLoaded = true;
+    protected ?FolderMetadata $metadata;
 
     /**
      * Constructor.
@@ -27,18 +27,20 @@ class Folder implements Arrayable, FolderInterface, JsonSerializable
     public function __construct(
         protected Mailbox $mailbox,
         protected string $path,
-        protected array $attributes = [],
-        protected string $delimiter = '/',
-    ) {}
+        array $attributes = [],
+        string $delimiter = '/',
+    ) {
+        $this->metadata = new FolderMetadata($attributes, $delimiter);
+    }
 
     /**
-     * Create a folder from its IMAP path and load its metadata on demand.
+     * Create a folder from its UTF-8 path and load its metadata on demand.
      */
     public static function lazy(Mailbox $mailbox, string $path): static
     {
         $folder = new static($mailbox, $path);
 
-        $folder->metadataLoaded = false;
+        $folder->metadata = null;
 
         return $folder;
     }
@@ -76,7 +78,7 @@ class Folder implements Arrayable, FolderInterface, JsonSerializable
     }
 
     /**
-     * Get the folder path.
+     * {@inheritDoc}
      */
     public function path(): string
     {
@@ -90,9 +92,7 @@ class Folder implements Arrayable, FolderInterface, JsonSerializable
      */
     public function attributes(): array
     {
-        $this->loadMetadata();
-
-        return $this->attributes;
+        return $this->getMetadata()->attributes;
     }
 
     /**
@@ -100,25 +100,7 @@ class Folder implements Arrayable, FolderInterface, JsonSerializable
      */
     public function delimiter(): string
     {
-        $this->loadMetadata();
-
-        return $this->delimiter;
-    }
-
-    /**
-     * Load the attributes and hierarchy delimiter from a single LIST response.
-     */
-    protected function loadMetadata(): void
-    {
-        if ($this->metadataLoaded) {
-            return;
-        }
-
-        $folder = $this->mailbox->folders()->findOrFail(Str::fromImapUtf7($this->path));
-
-        $this->attributes = $folder->attributes();
-        $this->delimiter = $folder->delimiter();
-        $this->metadataLoaded = true;
+        return $this->getMetadata()->delimiter;
     }
 
     /**
@@ -130,9 +112,7 @@ class Folder implements Arrayable, FolderInterface, JsonSerializable
             return $this->path;
         }
 
-        return Str::fromImapUtf7(
-            last(explode($this->delimiter(), $this->path))
-        );
+        return last(explode($this->delimiter(), $this->path));
     }
 
     /**
@@ -189,7 +169,10 @@ class Folder implements Arrayable, FolderInterface, JsonSerializable
      */
     public function move(string $newPath): void
     {
-        $this->mailbox->connection()->rename($this->path, $newPath);
+        $this->mailbox->connection()->rename(
+            $this->getEncodedPath(),
+            FolderPath::encode($this->mailbox, $newPath),
+        );
 
         $this->path = $newPath;
     }
@@ -217,7 +200,7 @@ class Folder implements Arrayable, FolderInterface, JsonSerializable
     {
         $this->mailbox->capabilities()->require('QUOTA');
 
-        $responses = $this->mailbox->connection()->getQuotaRoot($this->path);
+        $responses = $this->mailbox->connection()->getQuotaRoot($this->getEncodedPath());
 
         $values = [];
 
@@ -242,7 +225,7 @@ class Folder implements Arrayable, FolderInterface, JsonSerializable
      */
     public function status(): array
     {
-        $response = $this->mailbox->connection()->status($this->path);
+        $response = $this->mailbox->connection()->status($this->getEncodedPath());
 
         $tokens = $response->tokenAt(3)->tokens();
 
@@ -269,7 +252,7 @@ class Folder implements Arrayable, FolderInterface, JsonSerializable
      */
     public function delete(): void
     {
-        $this->mailbox->connection()->delete($this->path);
+        $this->mailbox->connection()->delete($this->getEncodedPath());
     }
 
     /**
@@ -290,5 +273,23 @@ class Folder implements Arrayable, FolderInterface, JsonSerializable
     public function jsonSerialize(): array
     {
         return $this->toArray();
+    }
+
+    /**
+     * Get the folder path for the current IMAP session.
+     */
+    protected function getEncodedPath(): string
+    {
+        return FolderPath::encode($this->mailbox, $this->path);
+    }
+
+    /**
+     * Get the folder's metadata, loading it on first access.
+     */
+    protected function getMetadata(): FolderMetadata
+    {
+        return $this->metadata ??= FolderMetadata::from(
+            $this->mailbox->folders()->findOrFail($this->path)
+        );
     }
 }

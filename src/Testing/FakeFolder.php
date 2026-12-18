@@ -7,7 +7,6 @@ use DirectoryTree\Imap\Exceptions\Exception;
 use DirectoryTree\Imap\ExpungeResult;
 use DirectoryTree\Imap\Selection\OptionInterface;
 use DirectoryTree\Imap\Selection\Result;
-use DirectoryTree\Imap\Support\Str;
 use DirectoryTree\ImapEngine\Collections\MessageCollection;
 use DirectoryTree\ImapEngine\ComparesFolders;
 use DirectoryTree\ImapEngine\FolderInterface;
@@ -108,9 +107,7 @@ class FakeFolder implements FolderInterface
      */
     public function name(): string
     {
-        return Str::fromImapUtf7(
-            last(explode($this->delimiter, $this->path))
-        );
+        return last(explode($this->delimiter, $this->path));
     }
 
     /**

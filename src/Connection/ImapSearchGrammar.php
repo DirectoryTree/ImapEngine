@@ -89,17 +89,15 @@ class ImapSearchGrammar
             return new CompiledSearch([$part.' '.$value]);
         }
 
-        if ($key instanceof ImapSearchKey && $key->isTextSearch()) {
-            Assert::isValidUtf8($value);
-
-            return new CompiledSearch(
-                [$part.' ', CommandArgument::literal($value)],
-                Str::isAscii($value) ? null : 'UTF-8',
-            );
+        if ($key instanceof RawQueryKey || ! $key->isTextSearch()) {
+            Assert::hasNoControlCharacters($value);
         }
 
-        Assert::hasNoControlCharacters($value);
+        Assert::isValidUtf8($value);
 
-        return new CompiledSearch([$part.' "'.Str::toImapUtf7(Str::escape($value)).'"']);
+        return new CompiledSearch(
+            [$part.' ', CommandArgument::literal($value)],
+            Str::isAscii($value) ? null : 'UTF-8',
+        );
     }
 }

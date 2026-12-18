@@ -36,6 +36,67 @@ test('find or fail', function () {
     })->toThrow(ItemNotFoundException::class);
 });
 
+test('international folder paths can be reused for lookups and message transfers', function (): void {
+    $folders = mailbox()->folders();
+    $source = $folders->create('Équipe & RH');
+    $destination = $folders->create('Réunions & notes');
+
+    expect($source->path())->toBe('Équipe & RH')
+        ->and($folders->findOrFail($source->path())->is($source))->toBeTrue();
+
+    $uid = $source->messages()->append("Subject: Meeting\r\n\r\nAgenda")->uid();
+    $message = $source->messages()->findOrFail($uid);
+
+    $message->copy($destination->path());
+    $message->move($destination->path(), expunge: true);
+
+    expect($source->messages()->count())->toBe(0)
+        ->and($destination->messages()->count())->toBe(2);
+
+    expect($destination->messages()->copy($source->path()))->toBe(2)
+        ->and($destination->messages()->move($source->path(), expunge: true))->toBe(2)
+        ->and($source->messages()->count())->toBe(4)
+        ->and($destination->messages()->count())->toBe(0);
+});
+
+test('international folders remain accessible when the session encoding changes', function (string $capability): void {
+    $mailbox = mailbox();
+
+    if (! $mailbox->capabilities()->has($capability)) {
+        test()->markTestSkipped("Server does not support {$capability}.");
+    }
+
+    $folders = $mailbox->folders();
+    $original = $folders->create('Équipe & RH');
+
+    $mailbox->enable($capability);
+
+    $folder = $folders->findOrFail($original->path());
+
+    expect($folder->path())->toBe('Équipe & RH')
+        ->and($original->is($folder))->toBeTrue()
+        ->and($original->status())->toHaveKey('UIDVALIDITY');
+
+    $created = $folders->create('Réunions & notes');
+
+    $first = $created->messages()->append("Subject: First\r\n\r\nOne")->uid();
+    $created->messages()->append("Subject: Second\r\n\r\nTwo");
+    $cursor = $created->messages()->cursorPaginate(1)->nextCursor()->encode();
+
+    $mailbox->reconnect();
+
+    $listed = $folders->findOrFail($created->path());
+
+    expect($listed->path())->toBe('Réunions & notes')
+        ->and($listed->is($created))->toBeTrue()
+        ->and($listed->messages()->cursorPaginate(1, $cursor)->items()->sole()->uid())->toBe($first);
+
+    $created->move('Décisions & notes');
+
+    expect($created->path())->toBe('Décisions & notes')
+        ->and($folders->findOrFail($created->path())->is($created))->toBeTrue();
+})->with(['UTF8=ACCEPT', 'IMAP4REV2']);
+
 test('create', function () {
     $folder = mailbox()->folders()->create('foo');
 

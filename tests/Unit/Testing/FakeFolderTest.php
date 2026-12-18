@@ -30,6 +30,10 @@ test('it returns correct name from path', function () {
     $folder = new FakeFolder('INBOX');
 
     expect($folder->name())->toBe('INBOX');
+
+    $folder = new FakeFolder('Équipe/&AMk-');
+
+    expect($folder->name())->toBe('&AMk-');
 });
 
 test('it compares folders correctly', function () {

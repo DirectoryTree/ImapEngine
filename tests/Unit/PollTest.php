@@ -36,21 +36,23 @@ test('poll propagates callback exceptions without reconnecting', function (strin
 test('poll still reconnects when retrieving messages loses the connection', function () {
     $first = (new FakeStream)->disconnectWhenEmpty()->feed([
         '* OK Welcome', 'TAG1 OK LOGIN completed',
-        '* OK [UIDVALIDITY 1]', '* OK [UIDNEXT 1]', 'TAG2 OK SELECT completed',
-        '* OK [UIDVALIDITY 1]', 'TAG3 OK SELECT completed',
-        'TAG4 OK NOOP completed',
+        '* CAPABILITY IMAP4rev1', 'TAG2 OK CAPABILITY completed',
+        '* OK [UIDVALIDITY 1]', '* OK [UIDNEXT 1]', 'TAG3 OK SELECT completed',
+        '* OK [UIDVALIDITY 1]', 'TAG4 OK SELECT completed',
+        'TAG5 OK NOOP completed',
     ]);
     $second = ImapConnection::fake([
         '* OK Welcome', 'TAG1 OK LOGIN completed',
-        '* OK [UIDVALIDITY 1]', '* OK [UIDNEXT 2]', 'TAG2 OK SELECT completed',
-        '* OK [UIDVALIDITY 1]', 'TAG3 OK SELECT completed',
-        'TAG4 OK NOOP completed',
-        '* SEARCH 1', 'TAG5 OK SEARCH completed',
-        '* 1 FETCH (UID 1 FLAGS ())', 'TAG6 OK FETCH completed',
-        '* BYE Logging out', 'TAG7 OK LOGOUT completed',
+        '* CAPABILITY IMAP4rev1', 'TAG2 OK CAPABILITY completed',
+        '* OK [UIDVALIDITY 1]', '* OK [UIDNEXT 2]', 'TAG3 OK SELECT completed',
+        '* OK [UIDVALIDITY 1]', 'TAG4 OK SELECT completed',
+        'TAG5 OK NOOP completed',
+        '* SEARCH 1', 'TAG6 OK SEARCH completed',
+        '* 1 FETCH (UID 1 FLAGS ())', 'TAG7 OK FETCH completed',
+        '* BYE Logging out', 'TAG8 OK LOGOUT completed',
     ]);
     $mailbox = new ScriptedMailbox(new ImapConnection($first), $second);
-    $folder = new Folder($mailbox, 'Archive/&AMk-quipe &- RH');
+    $folder = new Folder($mailbox, 'Archive/Équipe & RH');
     $received = [];
 
     (new Poll($folder, 1))->start(function (MessageInterface $message) use (&$received) {
@@ -62,11 +64,11 @@ test('poll still reconnects when retrieving messages loses the connection', func
     expect($received)->toBe([1]);
     expect($mailbox->connected())->toBeFalse();
     $first->assertNotWritten('LIST');
-    $first->assertWritten('TAG2 SELECT "Archive/&AMk-quipe &- RH"');
-    $first->assertWritten('TAG5 UID SEARCH UID 1:*');
+    $first->assertWritten('TAG3 SELECT "Archive/&AMk-quipe &- RH"');
+    $first->assertWritten('TAG6 UID SEARCH UID 1:*');
     $second->stream()->assertNotWritten('LIST');
-    $second->stream()->assertWritten('TAG2 SELECT "Archive/&AMk-quipe &- RH"');
-    $second->stream()->assertWritten('TAG5 UID SEARCH UID 1:*');
+    $second->stream()->assertWritten('TAG3 SELECT "Archive/&AMk-quipe &- RH"');
+    $second->stream()->assertWritten('TAG6 UID SEARCH UID 1:*');
     expect($second->stream()->opened())->toBeFalse();
 });
 

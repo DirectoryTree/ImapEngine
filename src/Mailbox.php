@@ -16,6 +16,7 @@ use DirectoryTree\Imap\Exceptions\ImapCapabilityException;
 use DirectoryTree\Imap\Selection\OptionInterface;
 use DirectoryTree\Imap\Selection\RequiresEnablementInterface;
 use DirectoryTree\Imap\Selection\Result;
+use DirectoryTree\ImapEngine\Support\FolderPath;
 use Exception;
 use InvalidArgumentException;
 use SensitiveParameter;
@@ -321,7 +322,7 @@ class Mailbox implements MailboxInterface
             $this->folder = null;
             $this->selection = null;
 
-            $selection = $this->connection()->select($folder->path(), ...$options);
+            $selection = $this->connection()->select(FolderPath::encode($this, $folder->path()), ...$options);
 
             $this->folder = $folder;
             $this->selection = $selection;
@@ -342,7 +343,7 @@ class Mailbox implements MailboxInterface
         $this->folder = null;
         $this->selection = null;
 
-        $selection = $this->connection()->examine($folder->path(), ...$options);
+        $selection = $this->connection()->examine(FolderPath::encode($this, $folder->path()), ...$options);
 
         $this->folder = $folder;
 

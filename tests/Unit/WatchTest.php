@@ -85,12 +85,12 @@ test('watcher emits a fresh selection after reconnecting', function () {
         '* OK [UIDVALIDITY 888]', 'TAG3 OK SELECT completed',
     ]);
     $mailbox = new ScriptedMailbox(new ImapConnection($first), new ImapConnection($second));
-    $folder = new Folder($mailbox, 'Archive/&AMk-quipe &- RH');
+    $folder = new Folder($mailbox, 'Archive/Équipe & RH');
     $validities = [];
 
     (new Watch($folder, 30))->await(function (EventInterface $event) use (&$validities) {
         expect($event)->toBeInstanceOf(FolderSelected::class);
-        expect($event->folder())->toBe('Archive/&AMk-quipe &- RH');
+        expect($event->folder())->toBe('Archive/Équipe & RH');
         $validities[] = $event->selection()->uidValidity();
 
         return count($validities) < 2;

@@ -10,6 +10,7 @@ use DirectoryTree\Imap\Exceptions\ImapCapabilityException;
 use DirectoryTree\Imap\FetchedMessageData;
 use DirectoryTree\ImapEngine\Support\BodyPartDecoder;
 use DirectoryTree\ImapEngine\Support\Enum;
+use DirectoryTree\ImapEngine\Support\FolderPath;
 use Illuminate\Contracts\Support\Arrayable;
 use InvalidArgumentException;
 use JsonSerializable;
@@ -219,9 +220,13 @@ class Message implements Arrayable, JsonSerializable, MessageInterface
      */
     public function copy(string $folder): ?int
     {
-        $this->folder->mailbox()->capabilities()->require('UIDPLUS');
+        $mailbox = $this->folder->mailbox();
 
-        return $this->folder->connection()->copy($this->uid(), $folder)->uid();
+        $mailbox->capabilities()->require('UIDPLUS');
+
+        $destination = FolderPath::encode($mailbox, $folder);
+
+        return $this->folder->connection()->copy($this->uid(), $destination)->uid();
     }
 
     /**
@@ -235,7 +240,9 @@ class Message implements Arrayable, JsonSerializable, MessageInterface
 
         switch (true) {
             case $mailbox->capabilities()->supports('MOVE'):
-                return $this->folder->connection()->move($this->uid(), $folder)->uid();
+                $destination = FolderPath::encode($mailbox, $folder);
+
+                return $this->folder->connection()->move($this->uid(), $destination)->uid();
 
             case $mailbox->capabilities()->supports('UIDPLUS'):
                 $uid = $this->copy($folder);
