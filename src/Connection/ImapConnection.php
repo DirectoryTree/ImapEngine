@@ -39,6 +39,11 @@ class ImapConnection implements ConnectionInterface
     protected int $sequence = 0;
 
     /**
+     * The socket read timeout in seconds outside of IDLE.
+     */
+    protected int $readTimeout;
+
+    /**
      * The result instance.
      */
     protected ?Result $result = null;
@@ -110,6 +115,10 @@ class ImapConnection implements ConnectionInterface
             $options['timeout'] ?? 30,
             $this->getSocketOptions($transport, $options),
         );
+
+        $this->readTimeout = $options['read_timeout'] ?? 15;
+
+        $this->stream->setTimeout($this->readTimeout);
 
         $this->assertNextResponse(
             fn (Response $response) => $response instanceof UntaggedResponse,
@@ -240,6 +249,21 @@ class ImapConnection implements ConnectionInterface
                 }
 
                 $this->send('AUTHENTICATE', [$mechanism->value, Str::credentials($user, $token)], $tag);
+
+                $response = $this->assertNextResponse(
+                    fn (Response $response) => $response instanceof ContinuationResponse || (
+                        $response instanceof TaggedResponse && $response->tag()->is($tag)
+                    ),
+                    fn (ContinuationResponse|TaggedResponse $response) => $response instanceof ContinuationResponse || $response->successful(),
+                    fn (TaggedResponse $response) => ImapCommandException::make($this->result->command(), $response),
+                );
+
+                if ($response instanceof TaggedResponse) {
+                    return $response;
+                }
+
+                // Gmail waits for an empty reply to its error challenge before rejecting the token.
+                $this->write('');
 
                 break;
 
@@ -668,6 +692,8 @@ class ImapConnection implements ConnectionInterface
      */
     public function done(): void
     {
+        $this->stream->setTimeout($this->readTimeout);
+
         $this->write('DONE');
 
         // After issuing a "DONE" command, the server must eventually respond with a
