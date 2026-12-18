@@ -7,22 +7,30 @@ use DirectoryTree\ImapEngine\Connection\Responses\Data\ResponseCodeData;
 class MessageResponseParser
 {
     /**
-     * Get the UID from a tagged move or copy response.
+     * Get the destination UID for a single copied or moved message.
      */
     public static function getUidFromCopy(TaggedResponse $response): ?int
     {
-        if (! $data = $response->tokenAt(2)) {
-            return null;
+        $replies = $response instanceof TransferResponse
+            ? [$response, ...$response->untagged]
+            : [$response];
+
+        foreach ($replies as $reply) {
+            $code = $reply->tokenAt(2);
+
+            if (! $code instanceof ResponseCodeData
+                || strtoupper($reply->tokenAt(1)->value) !== 'OK'
+                || strtoupper($code->first()->value ?? '') !== 'COPYUID') {
+                continue;
+            }
+
+            $uid = $code->tokenAt(3)?->value;
+
+            if ($uid && ctype_digit($uid)) {
+                return (int) $uid;
+            }
         }
 
-        if (! $data instanceof ResponseCodeData) {
-            return null;
-        }
-
-        if (! $value = $data->tokenAt(3)?->value) {
-            return null;
-        }
-
-        return (int) $value;
+        return null;
     }
 }

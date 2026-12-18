@@ -3,6 +3,8 @@
 use DirectoryTree\ImapEngine\Collections\ResponseCollection;
 use DirectoryTree\ImapEngine\Connection\ImapConnection;
 use DirectoryTree\ImapEngine\Connection\ImapQueryBuilder;
+use DirectoryTree\ImapEngine\Connection\Responses\MessageResponseParser;
+use DirectoryTree\ImapEngine\Connection\Responses\TaggedResponse;
 use DirectoryTree\ImapEngine\Connection\Streams\FakeStream;
 use DirectoryTree\ImapEngine\Connection\Streams\ImapStream;
 use DirectoryTree\ImapEngine\Enums\ImapAuthMechanism;
@@ -755,6 +757,58 @@ test('move messages', function () {
 
     $stream->assertWritten('TAG1 UID MOVE 1:3 "Archive"');
 });
+
+test('copy and move retain their own destination UIDs and tagged replies', function () {
+    $connection = ImapConnection::fake([
+        '* OK Welcome',
+        '* OK [COPYUID 777 7 42] Copied UIDs',
+        'TAG1 OK COPY completed',
+        '* 3 EXPUNGE',
+        'TAG2 OK MOVE completed',
+        '* OK [COPYUID 777 9 44] Moved UIDs',
+        'TAG3 OK [COPYUID 777 9 45] MOVE completed',
+    ]);
+    $connection->connect('imap.example.com');
+
+    $copy = $connection->copy('Archive', 7);
+    $move = $connection->move('Archive', 8);
+    $tagged = $connection->move('Archive', 9);
+
+    expect($copy)->toBeInstanceOf(TaggedResponse::class)
+        ->and((string) $copy)->toBe('TAG1 OK COPY completed')
+        ->and(MessageResponseParser::getUidFromCopy($copy))->toBe(42)
+        ->and(MessageResponseParser::getUidFromCopy($move))->toBeNull()
+        ->and(MessageResponseParser::getUidFromCopy($tagged))->toBe(45);
+});
+
+test('move requires successful completion even after receiving a destination UID', function () {
+    $connection = ImapConnection::fake([
+        '* OK Welcome',
+        '* OK [COPYUID 777 7 42] Moved UIDs',
+        'TAG1 NO MOVE failed',
+    ]);
+    $connection->connect('imap.example.com');
+
+    expect(fn () => $connection->move('Archive', 7))->toThrow(ImapCommandException::class);
+});
+
+test('it only accepts a single destination UID from a successful COPYUID response', function (string $reply) {
+    $connection = ImapConnection::fake([
+        '* OK Welcome',
+        '* NO [COPYUID 777 7 42] Warning',
+        $reply,
+    ]);
+    $connection->connect('imap.example.com');
+
+    $response = $connection->move('Archive', 7);
+
+    expect(MessageResponseParser::getUidFromCopy($response))->toBeNull();
+})->with([
+    'unrelated response code' => 'TAG1 OK [X-OTHER 777 7 42] MOVE completed',
+    'UID range' => 'TAG1 OK [COPYUID 777 7:9 42:44] MOVE completed',
+    'UID list' => 'TAG1 OK [COPYUID 777 7,9 42,44] MOVE completed',
+    'missing destination' => 'TAG1 OK [COPYUID 777 7] MOVE completed',
+]);
 
 test('store flags', function () {
     $stream = new FakeStream;

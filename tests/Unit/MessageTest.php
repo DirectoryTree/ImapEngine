@@ -30,6 +30,24 @@ test('it moves message using MOVE when capable and returns the new UID', functio
     expect($newUid)->toBe(42);
 });
 
+test('it reads the destination UID sent before the move expunge', function () {
+    $mailbox = Mailbox::make(['username' => 'foo', 'password' => 'bar']);
+    $mailbox->connect(ImapConnection::fake([
+        '* OK Welcome to IMAP',
+        'TAG1 OK Logged in',
+        '* CAPABILITY IMAP4rev1 MOVE UIDPLUS',
+        'TAG2 OK CAPABILITY completed',
+        '* OK [ALERT] Mailbox almost full',
+        '* Ok [CopyUid 777 7 42] Moved UIDs',
+        '* 3 EXPUNGE',
+        'TAG3 OK MOVE completed',
+    ]));
+
+    $message = new Message(new Folder($mailbox, 'INBOX', [], '/'), 7, [], 'header', 'body');
+
+    expect($message->move('Archive'))->toBe(42);
+});
+
 test('it copies and then deletes message using UIDPLUS when incapable of MOVE and returns the new UID', function () {
     $mailbox = Mailbox::make([
         'username' => 'foo',
