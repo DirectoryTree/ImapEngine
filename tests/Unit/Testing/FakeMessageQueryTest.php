@@ -159,6 +159,17 @@ test('it applies server sort criteria', function () {
     expect($uids)->toBe([2, 1]);
 });
 
+test('it sorts by the first recipient and treats a missing header as empty', function (string $header): void {
+    $folder = new FakeFolder('INBOX', messages: new MessageCollection([
+        new FakeMessage(1, contents: "{$header}: zoe@example.com, amy@example.com\r\n\r\n"),
+        new FakeMessage(2, contents: "Subject: No recipients\r\n\r\n"),
+        new FakeMessage(3, contents: "{$header}: ben@example.com\r\n\r\n"),
+    ]));
+
+    expect($folder->messages()->sortBy($header)->uids()->all())->toBe([2, 3, 1])
+        ->and($folder->messages()->sortBy($header, 'desc')->uids()->all())->toBe([1, 3, 2]);
+})->with(['To', 'Cc']);
+
 test('it counts messages correctly', function () {
     $folder = new FakeFolder('INBOX', messages: new MessageCollection([
         new FakeMessage(1),

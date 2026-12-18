@@ -25,6 +25,7 @@ use DirectoryTree\ImapEngine\Pagination\LengthAwarePaginator;
 use DirectoryTree\ImapEngine\QueriesMessages;
 use DirectoryTree\ImapEngine\Support\Enum;
 use DirectoryTree\ImapEngine\UidOrder;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\ItemNotFoundException;
 use Illuminate\Support\LazyCollection;
@@ -196,8 +197,8 @@ class FakeMessageQuery implements MessageQueryInterface
     protected function sortValue(MessageInterface $message, ImapSortKey $key): mixed
     {
         return match ($key) {
-            ImapSortKey::Cc => head($message->cc())?->email() ?? '',
-            ImapSortKey::To => head($message->to())?->email() ?? '',
+            ImapSortKey::Cc => Arr::first($message->cc())?->email() ?? '',
+            ImapSortKey::To => Arr::first($message->to())?->email() ?? '',
             ImapSortKey::Date => $message->date()?->getTimestamp() ?? 0,
             ImapSortKey::From => $message->from()?->email() ?? '',
             ImapSortKey::Size => $message->size(),
