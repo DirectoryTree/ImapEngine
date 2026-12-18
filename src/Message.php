@@ -498,9 +498,7 @@ class Message implements Arrayable, JsonSerializable, MessageInterface
             return null;
         }
 
-        if ($length === null) {
-            $this->mergeData($data);
-        }
+        $this->mergeData($length === null ? $data : $data->only('FLAGS', 'MODSEQ'));
 
         return $data->get($item);
     }

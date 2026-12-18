@@ -92,6 +92,19 @@ test('it fetches partial body sections and hydrates partial query data', functio
         ->and($message->bodyPart('TEXT', offset: 100, length: 5))->toBe('');
 });
 
+test('reading part of a message without peeking updates its seen flag', function (): void {
+    $folder = folder();
+    $uid = $folder->messages()->append("Subject: Partial read\r\n\r\nabcdef")->uid();
+    $message = $folder->messages()->with(MessageData::flags())->findOrFail($uid);
+
+    expect($message->isSeen())->toBeFalse();
+    expect($message->bodyPart('TEXT', peek: false, length: 3))->toBe('abc');
+
+    expect($folder->messages()->with(MessageData::flags())->findOrFail($uid)->isSeen())->toBeTrue();
+    expect($message->isSeen())->toBeTrue()
+        ->and($message->hasBody())->toBeFalse();
+});
+
 test('building a query and appending leave the current folder selected until the first read', function () {
     $folder = folder();
     $mailbox = $folder->mailbox();

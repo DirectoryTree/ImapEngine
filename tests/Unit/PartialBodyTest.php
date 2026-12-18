@@ -24,6 +24,61 @@ test('partial ranges reject invalid bounds', function (int $offset, int $length)
     MessageData::text()->partial($offset, $length);
 })->with([[-1, 1], [0, 0], [0, -1]])->throws(InvalidArgumentException::class);
 
+test('partial reads apply returned flags and modification sequences without caching chunks', function (string $updates, array $flags, int $modSequence): void {
+    $connection = ImapConnection::fake([
+        '* OK Welcome', 'TAG1 OK Logged in',
+        'TAG2 OK Selected',
+        '* 1 FETCH (UID 7 BODY[TEXT]<2> "cde" '.$updates.')',
+        'TAG3 OK Fetched',
+    ]);
+    $mailbox = new Mailbox;
+    $mailbox->connect($connection);
+    $message = new Message($mailbox->inbox(), new FetchedMessageData([
+        'UID' => 7,
+        'FLAGS' => ['\\Flagged'],
+        'MODSEQ' => [4],
+    ]));
+
+    expect($message->bodyPart('TEXT', peek: false, offset: 2, length: 3))->toBe('cde')
+        ->and($message->flags())->toBe($flags)
+        ->and($message->modSequence())->toBe($modSequence)
+        ->and($message->data()->has('BODY[TEXT]<2>'))->toBeFalse()
+        ->and($message->hasBody())->toBeFalse();
+
+    $connection->stream()->assertWritten('TAG3 UID FETCH 7 (BODY[TEXT]<2.3>)');
+    $connection->disconnect();
+})->with([
+    'both returned' => ['FLAGS (\\Seen \\Flagged) MODSEQ (6)', ['\\Seen', '\\Flagged'], 6],
+    'flags cleared' => ['FLAGS ()', [], 4],
+    'only the modification sequence returned' => ['MODSEQ (6)', ['\\Flagged'], 6],
+]);
+
+test('a separate fetch update belongs to the message identified by the body response', function (): void {
+    $connection = ImapConnection::fake([
+        '* OK Welcome', 'TAG1 OK Logged in',
+        'TAG2 OK Selected',
+        '* 2 FETCH (UID 7 FLAGS (\\Seen) MODSEQ (4) BODY[TEXT]<0> "abc")',
+        '* 2 FETCH (MODSEQ (6))',
+        '* 3 FETCH (FLAGS () MODSEQ (7))',
+        '* 1 EXPUNGE',
+        '* 2 FETCH (FLAGS () MODSEQ (8))',
+        'TAG3 OK Fetched',
+    ]);
+    $mailbox = new Mailbox;
+    $mailbox->connect($connection);
+    $message = new Message($mailbox->inbox(), new FetchedMessageData([
+        'UID' => 7,
+        'BODY[TEXT]<0>' => 'abcdef',
+    ]));
+
+    expect($message->bodyPart('TEXT', peek: false, length: 3))->toBe('abc')
+        ->and($message->isSeen())->toBeTrue()
+        ->and($message->modSequence())->toBe(6)
+        ->and($message->data()->get('BODY[TEXT]<0>'))->toBe('abcdef');
+
+    $connection->disconnect();
+});
+
 test('partial fetches parse short and empty responses without caching them as full parts', function (): void {
     $mailbox = new Mailbox;
     $wire = new FakeStream;

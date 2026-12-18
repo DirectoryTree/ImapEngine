@@ -3,6 +3,7 @@
 use DirectoryTree\Imap\Selection\CondStore;
 use DirectoryTree\Imap\Selection\QuickResync;
 use DirectoryTree\Imap\Store\UnchangedSince;
+use DirectoryTree\ImapEngine\MessageData;
 
 beforeEach(function () {
     $capabilities = mailbox()->capabilities();
@@ -17,6 +18,27 @@ beforeEach(function () {
         }
     }
 });
+
+test('reading a body section keeps its latest modification sequence', function (?int $length): void {
+    $folder = mailbox()->folders()->create(uniqid('read-'));
+
+    try {
+        $uid = $folder->messages()->append("Subject: Read\r\n\r\nabcdef")->uid();
+        $folder->select(true, new CondStore);
+
+        $messages = $folder->messages()->with(MessageData::flags(), MessageData::modSequence());
+        $message = $messages->findOrFail($uid);
+        $before = $message->modSequence();
+
+        expect($message->bodyPart('TEXT', peek: false, length: $length))->toStartWith('abc');
+
+        expect($message->isSeen())->toBeTrue()
+            ->and($message->modSequence())->toBeGreaterThan($before)
+            ->and($message->modSequence())->toBe($messages->findOrFail($uid)->modSequence());
+    } finally {
+        $folder->delete();
+    }
+})->with(['partial' => [3], 'full' => [null]]);
 
 test('changed since returns updated and new messages but not unchanged messages', function () {
     $reader = mailbox();
