@@ -69,6 +69,8 @@ class Mailbox implements MailboxInterface
     public function __clone(): void
     {
         $this->connection = null;
+        $this->capabilities = null;
+        $this->selected = null;
     }
 
     /**
