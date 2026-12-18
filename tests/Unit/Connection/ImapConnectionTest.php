@@ -12,7 +12,6 @@ use DirectoryTree\ImapEngine\Enums\ImapFetchIdentifier;
 use DirectoryTree\ImapEngine\Exceptions\ImapCommandException;
 use DirectoryTree\ImapEngine\Exceptions\ImapConnectionException;
 use DirectoryTree\ImapEngine\Exceptions\ImapConnectionFailedException;
-use DirectoryTree\ImapEngine\Exceptions\ImapConnectionTimedOutException;
 use DirectoryTree\ImapEngine\Support\Str;
 
 test('store rejects injected flags before writing to the stream', function () {
@@ -336,32 +335,6 @@ test('XOAUTH2 answers an error challenge before receiving the authentication fai
 
     $stream->assertWritten('TAG1 AUTHENTICATE XOAUTH2 '.Str::credentials('foo', 'bar')."\r\n");
     $stream->assertWritten("\r\n");
-});
-
-test('authentication stops after the first socket read timeout', function () {
-    $stream = new class extends FakeStream
-    {
-        public int $timeouts = 0;
-
-        public function fgets(): string|false
-        {
-            if ($this->meta['timed_out']) {
-                $this->timeouts++;
-            }
-
-            return parent::fgets();
-        }
-    };
-
-    $stream->feed('* OK Welcome to IMAP');
-
-    $connection = new ImapConnection($stream);
-    $connection->connect('imap.example.com');
-
-    $stream->setMeta('timed_out', true);
-
-    expect(fn () => $connection->authenticate('foo', 'bar'))->toThrow(ImapConnectionTimedOutException::class);
-    expect($stream->timeouts)->toBe(1);
 });
 
 test('external authentication sends the authorization identity after the continuation', function (string $user) {

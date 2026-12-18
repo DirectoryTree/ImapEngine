@@ -14,7 +14,6 @@ test('config defaults', function () {
         'port' => 993,
         'host' => '',
         'timeout' => 30,
-        'read_timeout' => 15,
         'debug' => false,
         'username' => '',
         'password' => '',
@@ -41,7 +40,6 @@ test('config', function () {
         'port' => 993,
         'host' => '',
         'timeout' => 30,
-        'read_timeout' => 15,
         'debug' => false,
         'username' => 'foo',
         'password' => 'bar',
@@ -128,41 +126,6 @@ test('connect', function () {
 
     expect($mailbox->connected())->toBeTrue();
 });
-
-test('the socket uses the configured read timeout except while idling', function (array $config, int $expected) {
-    $stream = new class extends FakeStream
-    {
-        public array $timeouts = [];
-
-        public function setTimeout(int $seconds): bool
-        {
-            $this->timeouts[] = $seconds;
-
-            return true;
-        }
-    };
-
-    $stream->feed([
-        '* OK Welcome to IMAP',
-        'TAG1 OK Logged in',
-        '+ idling',
-        '* 1 EXISTS',
-        'TAG2 OK IDLE completed',
-    ]);
-
-    $mailbox = Mailbox::make($config);
-    $connection = new ImapConnection($stream);
-    $mailbox->connect($connection);
-
-    $idle = $connection->idle(300);
-    $idle->current();
-    $connection->done();
-
-    expect($stream->timeouts)->toBe([$expected, 300, $expected]);
-})->with([
-    'default' => [[], 15],
-    'custom' => [['timeout' => 10, 'read_timeout' => 45], 45],
-]);
 
 test('connect uses XOAUTH2 for OAuth authentication', function () {
     $stream = new FakeStream;

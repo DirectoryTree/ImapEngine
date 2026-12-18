@@ -23,7 +23,6 @@ class Mailbox implements MailboxInterface
         'port' => 993,
         'host' => '',
         'timeout' => 30,
-        'read_timeout' => 15,
         'debug' => false,
         'username' => '',
         'password' => '',
@@ -164,7 +163,6 @@ class Mailbox implements MailboxInterface
                 'proxy' => $this->config('proxy'),
                 'debug' => $this->config('debug'),
                 'timeout' => $this->config('timeout'),
-                'read_timeout' => $this->config('read_timeout'),
                 'encryption' => $this->config('encryption'),
                 'validate_cert' => $this->config('validate_cert'),
             ]);

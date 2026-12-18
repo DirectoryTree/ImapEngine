@@ -39,11 +39,6 @@ class ImapConnection implements ConnectionInterface
     protected int $sequence = 0;
 
     /**
-     * The socket read timeout in seconds outside of IDLE.
-     */
-    protected int $readTimeout;
-
-    /**
      * The result instance.
      */
     protected ?Result $result = null;
@@ -115,10 +110,6 @@ class ImapConnection implements ConnectionInterface
             $options['timeout'] ?? 30,
             $this->getSocketOptions($transport, $options),
         );
-
-        $this->readTimeout = $options['read_timeout'] ?? 15;
-
-        $this->stream->setTimeout($this->readTimeout);
 
         $this->assertNextResponse(
             fn (Response $response) => $response instanceof UntaggedResponse,
@@ -692,8 +683,6 @@ class ImapConnection implements ConnectionInterface
      */
     public function done(): void
     {
-        $this->stream->setTimeout($this->readTimeout);
-
         $this->write('DONE');
 
         // After issuing a "DONE" command, the server must eventually respond with a
