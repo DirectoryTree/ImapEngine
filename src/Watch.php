@@ -57,35 +57,43 @@ class Watch
         $mailbox = $this->folder->mailbox();
 
         while (is_numeric($seconds = value($this->timeout)) && $seconds > 0) {
-            $mailbox->capabilities()->require('IDLE');
-
-            if (! $mailbox->selected($this->folder)) {
-                yield new FolderSelected($this->folder->path(), $this->folder->select(true, ...$this->options));
-            }
-
-            $seconds = max((int) $seconds, 1);
-
-            $session = $mailbox->connection()->idle();
-
             try {
-                foreach ($session->responses($seconds) as $response) {
+                $mailbox->capabilities()->require('IDLE');
+
+                if (! $mailbox->selected($this->folder)) {
+                    yield new FolderSelected($this->folder->path(), $this->folder->select(true, ...$this->options));
+                }
+
+                foreach ($this->responses(max((int) $seconds, 1)) as $response) {
                     yield $this->toEvent($response);
                 }
-            } catch (ImapConnectionTimedOutException) {
-                // End the timed-out IDLE command before starting another.
             } catch (ImapConnectionClosedException) {
                 $this->disconnect();
-
-                continue;
             }
+        }
+    }
 
-            try {
-                foreach ($session->finish($mailbox->config('timeout')) as $response) {
-                    yield $this->toEvent($response);
-                }
-            } catch (ImapConnectionClosedException|ImapConnectionTimedOutException) {
-                $this->disconnect();
-            }
+    /**
+     * Yield updates received during IDLE and while waiting for it to finish.
+     *
+     * @return Generator<int, UntaggedResponse>
+     */
+    protected function responses(int $seconds): Generator
+    {
+        $mailbox = $this->folder->mailbox();
+
+        $session = $mailbox->connection()->idle();
+
+        try {
+            yield from $session->responses($seconds);
+        } catch (ImapConnectionTimedOutException) {
+            // End the timed-out IDLE command before starting another.
+        }
+
+        try {
+            yield from $session->finish($mailbox->config('timeout'));
+        } catch (ImapConnectionTimedOutException) {
+            $this->disconnect();
         }
     }
 

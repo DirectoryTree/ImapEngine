@@ -46,7 +46,7 @@ test('watcher delivers mailbox changes without fetching and closes when stopped'
     $stream->assertNotWritten('LOGOUT');
 });
 
-test('callback connection exceptions propagate instead of causing a reconnect', function () {
+test('callback connection exceptions propagate instead of causing a reconnect', function (string $eventClass): void {
     $stream = new FakeStream;
     $stream->open();
     $stream->feed([
@@ -59,14 +59,48 @@ test('callback connection exceptions propagate instead of causing a reconnect', 
     $folder = new Folder($mailbox, 'INBOX');
     $exception = new ImapConnectionClosedException('Application callback failed');
 
-    expect(fn () => (new Watch($folder, 30))->await(function (EventInterface $event) use ($exception) {
-        if ($event instanceof MessagesExist) {
+    expect(fn () => (new Watch($folder, 30))->await(function (EventInterface $event) use ($exception, $eventClass): void {
+        if ($event instanceof $eventClass) {
             throw $exception;
         }
     }))->toThrow($exception);
 
     expect($stream->opened())->toBeFalse();
-});
+})->with([FolderSelected::class, MessagesExist::class]);
+
+test('watcher reconnects when the server disconnects during setup', function (array $beforeDisconnect): void {
+    $first = (new FakeStream)->disconnectWhenEmpty()->feed([
+        '* OK Welcome', 'TAG1 OK LOGIN completed',
+        ...$beforeDisconnect,
+    ]);
+    $second = ImapConnection::fake([
+        '* OK Welcome', 'TAG1 OK LOGIN completed',
+        '* CAPABILITY IMAP4rev1 IDLE', 'TAG2 OK CAPABILITY completed',
+        '* OK [UIDVALIDITY 888]', 'TAG3 OK SELECT completed',
+        '+ idling', '* 4 EXISTS',
+    ]);
+    $mailbox = new ScriptedMailbox(new ImapConnection($first), $second);
+    $received = [];
+
+    $mailbox->inbox()->events(function (EventInterface $event) use (&$received): bool {
+        $received[] = $event;
+
+        return ! $event instanceof MessagesExist;
+    });
+
+    expect($received)->toHaveCount(2)
+        ->and($received[0])->toBeInstanceOf(FolderSelected::class)
+        ->and($received[0]->selection()->uidValidity())->toBe(888)
+        ->and($received[1]->count())->toBe(4)
+        ->and($first->opened())->toBeFalse()
+        ->and($second->connected())->toBeFalse();
+
+    $first->assertNotWritten('IDLE');
+    $second->stream()->assertWritten('TAG4 IDLE');
+})->with([
+    'during CAPABILITY' => [[]],
+    'during SELECT' => [['* CAPABILITY IMAP4rev1 IDLE', 'TAG2 OK CAPABILITY completed', '* OK [UIDVALIDITY 777]']],
+]);
 
 test('watcher emits a fresh selection after reconnecting', function () {
     $first = new FakeStream;
