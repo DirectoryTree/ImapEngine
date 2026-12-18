@@ -11,36 +11,26 @@ class MessageResponseParser
      */
     public static function getUidFromCopy(TaggedResponse $response): ?int
     {
-        $uid = static::copyUid($response);
+        $replies = $response instanceof TransferResponse
+            ? [$response, ...$response->untagged]
+            : [$response];
 
-        if ($uid !== null || ! $response instanceof TransferResponse) {
-            return $uid;
-        }
+        foreach ($replies as $reply) {
+            $code = $reply->tokenAt(2);
 
-        foreach ($response->untagged as $reply) {
-            if ($uid = static::copyUid($reply)) {
-                return $uid;
+            if (! $code instanceof ResponseCodeData
+                || strtoupper($reply->tokenAt(1)->value) !== 'OK'
+                || strtoupper($code->first()->value ?? '') !== 'COPYUID') {
+                continue;
+            }
+
+            $uid = $code->tokenAt(3)?->value;
+
+            if ($uid && ctype_digit($uid)) {
+                return (int) $uid;
             }
         }
 
         return null;
-    }
-
-    /**
-     * Read a single UID from a successful COPYUID response, ignoring UID sets.
-     */
-    protected static function copyUid(TaggedResponse|UntaggedResponse $response): ?int
-    {
-        $code = $response->tokenAt(2);
-
-        if (! $code instanceof ResponseCodeData
-            || strtoupper($response->tokenAt(1)->value) !== 'OK'
-            || strtoupper($code->first()->value ?? '') !== 'COPYUID') {
-            return null;
-        }
-
-        $uid = $code->tokenAt(3)?->value;
-
-        return $uid && ctype_digit($uid) ? (int) $uid : null;
     }
 }
