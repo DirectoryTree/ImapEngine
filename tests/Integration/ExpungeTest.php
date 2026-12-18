@@ -48,8 +48,8 @@ test('targeted expunge preserves another clients deleted message', function () {
 
         $result = $folder->expunge([$target]);
 
-        expect($result->sequenceNumbers()->all())->toBe([1]);
-        expect($result->responses()->tagged()->sole()->successful())->toBeTrue();
+        expect($result->sequenceNumbers())->toBe([1]);
+        expect(collect($result->responses()->tagged())->sole()->successful())->toBeTrue();
         expect($folder->messages()->find($target))->toBeNull();
 
         $messages = $reader->connection()->fetch('1:*', ['UID', 'FLAGS'])->messages();

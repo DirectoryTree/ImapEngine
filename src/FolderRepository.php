@@ -83,7 +83,7 @@ class FolderRepository implements FolderRepositoryInterface
 
         $responses = $this->mailbox->connection()->list($reference, Str::toImapUtf7($match), return: $return);
 
-        return $responses->untagged('LIST')->map(
+        return collect($responses->untagged('LIST'))->map(
             fn (UntaggedResponse $response) => new Folder(
                 mailbox: $this->mailbox,
                 path: $response->tokenAt(4)->value,

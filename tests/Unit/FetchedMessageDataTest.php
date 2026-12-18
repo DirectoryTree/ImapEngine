@@ -215,7 +215,7 @@ test('sequence-number fetch data without a uid remains readable but cannot becom
     ]);
     $connection->connect('localhost');
     $result = $connection->fetch(5, 'FLAGS', ImapIdentifier::MessageNumber);
-    $data = $result->messages()->first();
+    $data = $result->messages()[0] ?? null;
 
     expect($data->sequenceNumber())->toBe(5);
     expect($data->flags())->toBe(['\\Seen']);

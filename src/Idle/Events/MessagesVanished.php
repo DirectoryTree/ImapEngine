@@ -14,7 +14,9 @@ class MessagesVanished extends ResponseEvent
      */
     public function uids(): LazyCollection
     {
-        return Vanished::fromResponse($this->response)->uids();
+        $uids = Vanished::fromResponse($this->response)->uids();
+
+        return new LazyCollection($uids->getIterator(...));
     }
 
     /**

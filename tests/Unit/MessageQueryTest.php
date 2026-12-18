@@ -2048,7 +2048,7 @@ test('fetch distinguishes missing fields from a zero size', function (string $fi
 
     $mailbox = Mailbox::make();
     $mailbox->connect(new ImapConnection($stream));
-    $message = $mailbox->connection()->fetch(42, 'UID')->messages()->sole();
+    $message = collect($mailbox->connection()->fetch(42, 'UID')->messages())->sole();
 
     expect($message->uid())->toBe(42);
     expect($message->flags())->toBe([]);

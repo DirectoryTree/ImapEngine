@@ -63,7 +63,7 @@ test('fake messages expose configured fetch items on queries and synchronization
 
     $query = $folder->messages()->with($preview, $section, MessageData::bodyStructure());
     $message = $query->firstOrFail();
-    $changes = $query->changesSince(42, 7)->messages()->sole();
+    $changes = collect($query->changesSince(42, 7)->messages())->sole();
 
     foreach ([$message->data(), $changes] as $data) {
         expect($data->get($preview))->toBe('cdef');
@@ -549,7 +549,7 @@ test('fake synchronization returns messages that vanished after the checkpoint',
 
     $filtered = $changes->vanished()->forMessageSet('6');
 
-    expect(unserialize(serialize($filtered))->sole()->uids()->all())->toBe([6]);
+    expect(collect(unserialize(serialize($filtered)))->sole()->uids()->all())->toBe([6]);
 });
 
 test('fake synchronization returns only the configured fetch items', function () {

@@ -572,7 +572,7 @@ test('expunge selects its own folder before removing messages', function (?int $
     $mailbox->connect($connection);
     (new Folder($mailbox, 'Other'))->select();
 
-    expect((new Folder($mailbox, 'INBOX'))->expunge($uid)->sequenceNumbers()->all())->toBe([2]);
+    expect((new Folder($mailbox, 'INBOX'))->expunge($uid)->sequenceNumbers())->toBe([2]);
     $connection->stream()->assertWritten('TAG3 SELECT "INBOX"');
     $connection->stream()->assertWritten($uid === null ? "TAG4 EXPUNGE\r\n" : "TAG4 UID EXPUNGE 7\r\n");
     $connection->disconnect();
@@ -588,7 +588,7 @@ test('expunge returns only expunged sequence numbers from mixed server responses
     $mailbox = new Mailbox;
     $mailbox->connect($connection);
 
-    expect((new Folder($mailbox, 'INBOX'))->expunge($uid)->sequenceNumbers()->all())->toBe([3, 5]);
+    expect((new Folder($mailbox, 'INBOX'))->expunge($uid)->sequenceNumbers())->toBe([3, 5]);
     $connection->disconnect();
 })->with([null, 42]);
 
@@ -621,6 +621,6 @@ test('expunge preserves repeated sequence positions', function () {
     $mailbox = new Mailbox;
     $mailbox->connect($connection);
 
-    expect((new Folder($mailbox, 'INBOX'))->expunge()->sequenceNumbers()->all())->toBe([3, 3]);
+    expect((new Folder($mailbox, 'INBOX'))->expunge()->sequenceNumbers())->toBe([3, 3]);
     $connection->disconnect();
 });

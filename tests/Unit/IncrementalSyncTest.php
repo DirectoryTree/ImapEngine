@@ -23,9 +23,9 @@ test('folder selection events preserve large vanished ranges through serializati
     $restored = unserialize(serialize($event));
     $changes = $restored->selection()->changes();
 
-    expect($changes->vanished()->sole()->earlier())->toBeTrue();
+    expect(collect($changes->vanished())->sole()->earlier())->toBeTrue();
     expect($changes->vanishedUids()->take(3)->all())->toBe([2, 3, 4]);
-    expect($changes->vanished()->forMessageSet('4294967295')->sole()->uids()->all())->toBe([4294967295]);
+    expect(collect($changes->vanished()->forMessageSet('4294967295'))->sole()->uids()->all())->toBe([4294967295]);
 });
 
 test('mailbox enables qresync before selecting and keeps the folder selected', function () {
@@ -174,7 +174,7 @@ test('qresync alone allows condstore selection and fetching changes without enab
     $checkpoint = $folder->select(options: new CondStore);
     $changes = $folder->messages()->changesSince($checkpoint->highestModSequence(), 7);
 
-    expect($changes->messages()->sole()->uid())->toBe(7);
+    expect(collect($changes->messages())->sole()->uid())->toBe(7);
     $connection->stream()->assertWritten('TAG3 SELECT "INBOX" (CONDSTORE)');
     $connection->stream()->assertWritten('TAG5 UID FETCH 7 (FLAGS) (CHANGEDSINCE 42)');
     $connection->stream()->assertNotWritten('ENABLE QRESYNC');

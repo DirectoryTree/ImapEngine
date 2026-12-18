@@ -100,7 +100,7 @@ class FakeMessageQuery implements MessageQueryInterface
             : [];
 
         return new FetchResult(
-            $messages,
+            $messages->all(),
             new VanishedCollection($vanishedUids
                 ? [new Vanished(SequenceSet::format($vanishedUids), earlier: true)]
                 : []),

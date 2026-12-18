@@ -458,10 +458,9 @@ class MessageQuery implements MessageQueryInterface
             ]);
         }
 
-        return $this->folder->connection()
-            ->fetch($uids->all(), $items)
-            ->messages()
-            ->keyBy(fn (FetchedMessageData $data) => $data->uid());
+        $result = $this->folder->connection()->fetch($uids->all(), $items);
+
+        return collect($result->messages())->keyBy(fn (FetchedMessageData $data): int => $data->uid());
     }
 
     /**
@@ -493,10 +492,9 @@ class MessageQuery implements MessageQueryInterface
             default => $compiled->charset,
         };
 
-        return $this->folder->connection(refresh: true)
-            ->search($criteria, $charset)
-            ->identifiers()
-            ->collect();
+        $result = $this->folder->connection(refresh: true)->search($criteria, $charset);
+
+        return collect($result->identifiers());
     }
 
     /**
@@ -508,10 +506,9 @@ class MessageQuery implements MessageQueryInterface
 
         $criteria = $this->compile()->criteria();
 
-        return $this->folder->connection(refresh: true)
-            ->sort($sort, $criteria)
-            ->identifiers()
-            ->collect();
+        $result = $this->folder->connection(refresh: true)->sort($sort, $criteria);
+
+        return collect($result->identifiers());
     }
 
     /**
@@ -527,10 +524,9 @@ class MessageQuery implements MessageQueryInterface
         }
 
         try {
-            return $connection
-                ->fetch($id, 'UID', identifier: $identifier)
-                ->messages()
-                ->first()?->uid();
+            $messages = $connection->fetch($id, 'UID', identifier: $identifier)->messages();
+
+            return ($messages[0] ?? null)?->uid();
         } catch (ImapCommandException $e) {
             // IMAP servers may return an error if the message number is not found.
             // If the identifier being used is a message number, and the message
