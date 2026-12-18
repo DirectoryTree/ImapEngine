@@ -4,7 +4,7 @@ namespace DirectoryTree\ImapEngine\Testing;
 
 use BackedEnum;
 use DirectoryTree\Imap\FetchedMessageData;
-use DirectoryTree\Imap\MessageData\FetchItemInterface;
+use DirectoryTree\Imap\FetchItemInterface;
 use DirectoryTree\ImapEngine\BodyStructureCollection;
 use DirectoryTree\ImapEngine\HasFlags;
 use DirectoryTree\ImapEngine\HasMessageAccessors;

@@ -1,6 +1,6 @@
 <?php
 
-use DirectoryTree\Imap\MessageData\FetchItemInterface;
+use DirectoryTree\Imap\FetchItemInterface;
 use DirectoryTree\ImapEngine\MessageData;
 use DirectoryTree\ImapEngine\MessageData\Body;
 

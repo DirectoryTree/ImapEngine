@@ -2,7 +2,7 @@
 
 namespace DirectoryTree\ImapEngine\MessageData;
 
-use DirectoryTree\Imap\MessageData\FetchItemInterface;
+use DirectoryTree\Imap\FetchItemInterface;
 
 enum Attribute: string implements FetchItemInterface
 {
