@@ -241,7 +241,12 @@ class ImapConnection implements ConnectionInterface
 
                 $this->send('AUTHENTICATE', [$mechanism->value, Str::credentials($user, $token)], $tag);
 
-                break;
+                return $this->assertTaggedResponse($tag, function (Response $response) {
+                    // Gmail waits for an empty reply before returning the authentication failure.
+                    if ($response instanceof ContinuationResponse) {
+                        $this->write('');
+                    }
+                });
 
             case ImapAuthMechanism::External:
                 if (empty($this->stream->meta()['crypto']['protocol'])) {
@@ -254,13 +259,11 @@ class ImapConnection implements ConnectionInterface
 
                 $this->write(base64_encode($user));
 
-                break;
+                return $this->assertTaggedResponse($tag);
 
             default:
                 throw new LogicException("Unhandled IMAP authentication mechanism [{$mechanism->value}].");
         }
-
-        return $this->assertTaggedResponse($tag);
     }
 
     /**
@@ -790,25 +793,26 @@ class ImapConnection implements ConnectionInterface
 
     /**
      * Assert the next response is a successful tagged response.
+     *
+     * @param  (callable(Response): void)|null  $callback
      */
-    protected function assertTaggedResponse(string $tag): TaggedResponse
+    protected function assertTaggedResponse(string $tag, ?callable $callback = null): TaggedResponse
     {
-        $command = $this->result->command();
-
         /** @var TaggedResponse $response */
         $response = $this->assertNextResponse(
-            function (Response $response) use ($tag, $command) {
-                // Gmail waits for an empty reply before returning the authentication failure.
-                if ($response instanceof ContinuationResponse
-                    && $command->command() === 'AUTHENTICATE'
-                    && $command->tokens()[0] === ImapAuthMechanism::XOAuth2->value) {
-                    $this->write('');
+            function (Response $response) use ($tag, $callback) {
+                if ($callback) {
+                    $callback($response);
                 }
 
                 return $response instanceof TaggedResponse && $response->tag()->is($tag);
             },
-            fn (TaggedResponse $response) => $response->successful(),
-            fn (TaggedResponse $response) => ImapCommandException::make($command, $response),
+            fn (TaggedResponse $response) => (
+                $response->successful()
+            ),
+            fn (TaggedResponse $response) => (
+                ImapCommandException::make($this->result->command(), $response)
+            ),
         );
 
         return $response;
