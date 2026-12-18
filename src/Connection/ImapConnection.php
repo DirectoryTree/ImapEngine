@@ -241,21 +241,6 @@ class ImapConnection implements ConnectionInterface
 
                 $this->send('AUTHENTICATE', [$mechanism->value, Str::credentials($user, $token)], $tag);
 
-                $response = $this->assertNextResponse(
-                    fn (Response $response) => $response instanceof ContinuationResponse || (
-                        $response instanceof TaggedResponse && $response->tag()->is($tag)
-                    ),
-                    fn (ContinuationResponse|TaggedResponse $response) => $response instanceof ContinuationResponse || $response->successful(),
-                    fn (TaggedResponse $response) => ImapCommandException::make($this->result->command(), $response),
-                );
-
-                if ($response instanceof TaggedResponse) {
-                    return $response;
-                }
-
-                // Gmail waits for an empty reply to its error challenge before rejecting the token.
-                $this->write('');
-
                 break;
 
             case ImapAuthMechanism::External:
@@ -808,17 +793,22 @@ class ImapConnection implements ConnectionInterface
      */
     protected function assertTaggedResponse(string $tag): TaggedResponse
     {
+        $command = $this->result->command();
+
         /** @var TaggedResponse $response */
         $response = $this->assertNextResponse(
-            fn (Response $response) => (
-                $response instanceof TaggedResponse && $response->tag()->is($tag)
-            ),
-            fn (TaggedResponse $response) => (
-                $response->successful()
-            ),
-            fn (TaggedResponse $response) => (
-                ImapCommandException::make($this->result->command(), $response)
-            ),
+            function (Response $response) use ($tag, $command) {
+                // Gmail waits for an empty reply before returning the authentication failure.
+                if ($response instanceof ContinuationResponse
+                    && $command->command() === 'AUTHENTICATE'
+                    && $command->tokens()[0] === ImapAuthMechanism::XOAuth2->value) {
+                    $this->write('');
+                }
+
+                return $response instanceof TaggedResponse && $response->tag()->is($tag);
+            },
+            fn (TaggedResponse $response) => $response->successful(),
+            fn (TaggedResponse $response) => ImapCommandException::make($command, $response),
         );
 
         return $response;
