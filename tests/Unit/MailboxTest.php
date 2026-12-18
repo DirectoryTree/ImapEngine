@@ -84,7 +84,7 @@ test('serialization', function () {
         ->config()->toBe($mailbox->config());
 });
 
-test('serializing a mailbox clears connection state on restore', function () {
+test('a copied mailbox starts with a fresh connection', function (Closure $copy): void {
     $mailbox = Mailbox::make(['host' => 'imap.example.com']);
 
     $mailbox->connect(ImapConnection::fake([
@@ -100,7 +100,7 @@ test('serializing a mailbox clears connection state on restore', function () {
 
     expect($mailbox->capabilities()->all())->toBe(['IMAP4REV1', 'IDLE']);
 
-    $restored = unserialize(serialize($mailbox));
+    $restored = $copy($mailbox);
 
     expect($mailbox->connected())->toBeTrue();
     expect($restored->config())->toBe($mailbox->config());
@@ -115,7 +115,10 @@ test('serializing a mailbox clears connection state on restore', function () {
     ]));
 
     expect($restored->capabilities()->all())->toBe(['IMAP4REV1', 'UIDPLUS']);
-});
+})->with([
+    'serialized' => [fn (Mailbox $mailbox): Mailbox => unserialize(serialize($mailbox))],
+    'cloned' => [fn (Mailbox $mailbox): Mailbox => clone $mailbox],
+]);
 
 test('connect', function () {
     $mailbox = Mailbox::make();

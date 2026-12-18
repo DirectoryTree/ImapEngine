@@ -21,6 +21,7 @@ use DirectoryTree\ImapEngine\Pagination\Cursor;
 use DirectoryTree\ImapEngine\Pagination\CursorPaginator;
 use DirectoryTree\ImapEngine\Pagination\LengthAwarePaginator;
 use DirectoryTree\ImapEngine\Support\Enum;
+use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Collection;
 use Illuminate\Support\ItemNotFoundException;
 use Illuminate\Support\LazyCollection;
@@ -166,9 +167,9 @@ class MessageQuery implements MessageQueryInterface
      */
     public function paginate(int $perPage = 5, $page = null, string $pageName = 'page'): LengthAwarePaginator
     {
-        if (is_null($page) && isset($_GET[$pageName]) && $_GET[$pageName] > 0) {
-            $this->page = intval($_GET[$pageName]);
-        } elseif ($page > 0) {
+        $page ??= $this->resolveCurrentPage($pageName);
+
+        if ($page > 0) {
             $this->page = (int) $page;
         }
 
@@ -378,6 +379,18 @@ class MessageQuery implements MessageQueryInterface
         $messages->total($uids->count());
 
         return $messages;
+    }
+
+    /**
+     * Resolve the requested page from Laravel or a standalone PHP request.
+     */
+    protected function resolveCurrentPage(string $pageName): int
+    {
+        $query = class_exists(Paginator::class) ? Paginator::resolveQueryString($_GET) : $_GET;
+
+        $page = $query[$pageName] ?? null;
+
+        return is_scalar($page) ? (int) $page : 0;
     }
 
     /**
