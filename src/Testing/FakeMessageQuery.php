@@ -5,6 +5,7 @@ namespace DirectoryTree\ImapEngine\Testing;
 use BackedEnum;
 use DateTimeInterface;
 use DirectoryTree\Imap\AppendResult;
+use DirectoryTree\Imap\Collections\MessageCollection as ImapMessageCollection;
 use DirectoryTree\Imap\Collections\VanishedCollection;
 use DirectoryTree\Imap\Enums\ImapIdentifier;
 use DirectoryTree\Imap\Enums\ImapSortKey;
@@ -100,7 +101,7 @@ class FakeMessageQuery implements MessageQueryInterface
             : [];
 
         return new FetchResult(
-            $messages->all(),
+            new ImapMessageCollection($messages->all()),
             new VanishedCollection($vanishedUids
                 ? [new Vanished(SequenceSet::format($vanishedUids), earlier: true)]
                 : []),

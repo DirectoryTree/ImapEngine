@@ -1,6 +1,5 @@
 <?php
 
-use DirectoryTree\Imap\FetchedMessageData;
 use DirectoryTree\Imap\Selection\CondStore;
 use DirectoryTree\Imap\Selection\QuickResync;
 use DirectoryTree\Imap\Store\UnchangedSince;
@@ -40,12 +39,13 @@ test('changed since returns updated and new messages but not unchanged messages'
 
         $changes = $folder->messages()->changesSince($checkpoint->highestModSequence(), [$unchanged, $updated, $added]);
 
-        $messages = collect($changes->messages())->keyBy(fn (FetchedMessageData $message) => $message->uid());
+        $messages = $changes->messages();
 
-        expect($messages->keys()->all())->toEqualCanonicalizing([$updated, $added]);
-        expect($messages->has($unchanged))->toBeFalse();
-        expect($messages[$updated]->flags())->toContain('\\Seen');
-        expect($messages[$updated]->modSequence())->toBeGreaterThan($checkpoint->highestModSequence());
+        expect($messages)->toHaveCount(2);
+        expect($messages->find($unchanged))->toBeNull();
+        expect($messages->find($added))->not->toBeNull();
+        expect($messages->find($updated)->flags())->toContain('\\Seen');
+        expect($messages->find($updated)->modSequence())->toBeGreaterThan($checkpoint->highestModSequence());
     } finally {
         $folder->delete();
     }
@@ -80,10 +80,10 @@ test('quick resync reconciles changed and vanished messages after reconnecting',
         expect($selection->highestModSequence())->toBeGreaterThan($checkpoint->highestModSequence());
         expect($selection->changes()->vanishedUids()->all())->toBe([$removed]);
 
-        $messages = collect($selection->changes()->messages())->keyBy(fn (FetchedMessageData $message) => $message->uid());
+        $message = $selection->changes()->messages()->find($updated);
 
-        expect($messages->has($updated))->toBeTrue();
-        expect($messages[$updated]->flags())->toContain('\\Seen');
+        expect($message)->not->toBeNull();
+        expect($message->flags())->toContain('\\Seen');
         expect($folder->messages()->uid($checkpoint->uidNext().':*')->get()->map->uid()->all())->toBe([$added]);
         expect($folder->messages()->get()->map->uid()->all())->toEqualCanonicalizing([$updated, $added]);
     } finally {
@@ -108,7 +108,7 @@ test('conditional flag updates reject stale checkpoints and accept current check
 
         expect($result->modified()->all())->toBe([$uid]);
 
-        $current = $reader->connection()->fetch($uid, ['UID', 'FLAGS', 'MODSEQ'])->messages()[0];
+        $current = $reader->connection()->fetch($uid, ['UID', 'FLAGS', 'MODSEQ'])->messages()->first();
 
         expect($current->flags())->toContain('\\Seen')->not->toContain('\\Flagged');
 
@@ -117,7 +117,7 @@ test('conditional flag updates reject stale checkpoints and accept current check
         expect($result->response()->successful())->toBeTrue();
         expect($result->modified()->all())->toBe([]);
 
-        $current = $reader->connection()->fetch($uid, ['UID', 'FLAGS'])->messages()[0];
+        $current = $reader->connection()->fetch($uid, ['UID', 'FLAGS'])->messages()->first();
 
         expect($current->flags())->toContain('\\Seen', '\\Flagged');
     } finally {

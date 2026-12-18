@@ -487,7 +487,7 @@ class Message implements Arrayable, JsonSerializable, MessageInterface
 
         $response = $this->folder->connection()->fetch($this->uid(), $item->toImap());
 
-        if (! $data = $response->messages()[0] ?? null) {
+        if (! $data = $response->messages()->first()) {
             return null;
         }
 
@@ -570,7 +570,7 @@ class Message implements Arrayable, JsonSerializable, MessageInterface
     {
         $response = $this->folder->connection()->fetch($this->uid(), 'BODY.PEEK[HEADER]');
 
-        if (! $data = $response->messages()[0] ?? null) {
+        if (! $data = $response->messages()->first()) {
             return null;
         }
 
@@ -586,7 +586,7 @@ class Message implements Arrayable, JsonSerializable, MessageInterface
     {
         $response = $this->folder->connection()->fetch($this->uid(), 'BODYSTRUCTURE');
 
-        if (! $data = $response->messages()[0] ?? null) {
+        if (! $data = $response->messages()->first()) {
             return null;
         }
 

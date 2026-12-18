@@ -570,7 +570,7 @@ test('fake synchronization returns only the configured fetch items', function ()
     $message = $folder->messages()
         ->only(MessageData::size(), MessageData::bodyStructure())
         ->changesSince(42, [7])
-        ->messages()[0];
+        ->messages()->first();
 
     expect($message->uid())->toBe(7)
         ->and($message->modSequence())->toBe(43)
