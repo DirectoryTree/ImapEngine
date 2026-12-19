@@ -85,7 +85,7 @@ class FileMessage implements MessageInterface
     /**
      * {@inheritDoc}
      */
-    public function bodyStructure(): ?BodyStructureCollection
+    public function bodyStructure(): ?BodyStructure
     {
         return null;
     }

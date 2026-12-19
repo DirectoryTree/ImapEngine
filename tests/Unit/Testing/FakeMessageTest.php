@@ -1,6 +1,6 @@
 <?php
 
-use DirectoryTree\ImapEngine\BodyStructureCollection;
+use DirectoryTree\ImapEngine\BodyStructure;
 use DirectoryTree\ImapEngine\Enums\ImapFlag;
 use DirectoryTree\ImapEngine\MessageData;
 use DirectoryTree\ImapEngine\Testing\FakeMessage;
@@ -25,8 +25,11 @@ test('it replaces the configured value for the same fetch item', function () {
     expect($message->data()->get($preview, 'missing'))->toBeNull();
 });
 
-test('configured fetch items stay in sync with message properties', function () {
-    $structure = new BodyStructureCollection;
+test('configured fetch items stay in sync with message properties', function (): void {
+    $structure = parseBodyStructureResponse(
+        '* 1 FETCH (UID 7 BODYSTRUCTURE ("text" "plain" ("charset" "utf-8") NIL NIL "7bit" 42 3))'
+    );
+
     $message = (new FakeMessage(7, size: 12))
         ->with(MessageData::size(), 42)
         ->with(MessageData::modSequence(), 43)
@@ -41,13 +44,44 @@ test('configured fetch items stay in sync with message properties', function () 
     expect($message->modSequence())->toBe(43);
     expect($data->modSequence())->toBe(43);
     expect($data->get(MessageData::modSequence()))->toBe([43]);
-    expect($message->bodyStructure())->toBe($structure);
-    expect($data->get(MessageData::bodyStructure()))->toBe($structure);
+    expect($message->hasBodyStructure())->toBeTrue();
+    expect($message->bodyStructure())->toBeInstanceOf(BodyStructure::class);
+    expect($message->bodyStructure()->contentType())->toBe('text/plain');
+    expect($message->bodyStructure()->text()->partNumber())->toBe('1');
+    expect($message->bodyStructure()->text()->charset())->toBe('utf-8');
+    expect($data->bodyStructure())->toBe($structure);
+    expect($data->get(MessageData::bodyStructure()))->toBe([
+        'text', 'plain', ['charset', 'utf-8'], null, null, '7bit', '42', '3',
+    ]);
     expect($message->isSeen())->toBeTrue();
 
     $message->markUnread();
 
     expect($message->data()->get(MessageData::flags()))->toBe([]);
+});
+
+test('replacing or clearing the body structure updates both message accessors', function (): void {
+    $plain = parseBodyStructureResponse(
+        '* 1 FETCH (UID 7 BODYSTRUCTURE ("text" "plain" NIL NIL NIL "7bit" 12 1))'
+    );
+    $alternative = parseBodyStructureResponse(
+        '* 1 FETCH (UID 7 BODYSTRUCTURE (("text" "plain" NIL NIL NIL "7bit" 12 1) ("text" "html" NIL NIL NIL "7bit" 19 1) "alternative"))'
+    );
+    $message = new FakeMessage(7, bodyStructure: $plain);
+
+    expect($message->bodyStructure()->html())->toBeNull();
+
+    $message->with(MessageData::bodyStructure(), $alternative);
+
+    expect($message->bodyStructure()->subtype())->toBe('alternative')
+        ->and($message->bodyStructure()->html()->partNumber())->toBe('2')
+        ->and($message->data()->bodyStructure())->toBe($alternative);
+
+    $message->with(MessageData::bodyStructure(), null);
+
+    expect($message->hasBodyStructure())->toBeFalse()
+        ->and($message->bodyStructure())->toBeNull()
+        ->and($message->data()->bodyStructure())->toBeNull();
 });
 
 test('it returns uid correctly', function () {

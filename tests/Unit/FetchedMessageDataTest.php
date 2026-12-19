@@ -7,10 +7,12 @@ use DirectoryTree\Imap\Connection\Responses\UntaggedResponse;
 use DirectoryTree\Imap\Connection\Streams\FakeStream;
 use DirectoryTree\Imap\Enums\ImapIdentifier;
 use DirectoryTree\Imap\FetchedMessageData;
+use DirectoryTree\ImapEngine\BodyStructure;
 use DirectoryTree\ImapEngine\Folder;
 use DirectoryTree\ImapEngine\Mailbox;
 use DirectoryTree\ImapEngine\Message;
 use DirectoryTree\ImapEngine\MessageData;
+use DirectoryTree\ImapEngine\Testing\FakeMessage;
 
 test('it creates a message from fetch response data', function () {
     $stream = new FakeStream;
@@ -134,7 +136,7 @@ test('partial body sections are not treated as complete cached parts', function 
     $stream->assertWritten('TAG3 UID FETCH 7 (BODY.PEEK[1.2])');
 });
 
-test('body structure is fetched lazily and cached on the message', function () {
+test('body structure is fetched lazily and cached on the message', function (): void {
     $stream = new FakeStream;
     $stream->open();
     $stream->feed([
@@ -157,12 +159,57 @@ test('body structure is fetched lazily and cached on the message', function () {
 
     $structure = $message->bodyStructure(fetch: true);
 
-    expect($structure)->not->toBeNull();
+    expect($structure)->toBeInstanceOf(BodyStructure::class);
+    expect($structure->contentType())->toBe('text/plain');
+    expect($structure->find('1'))->toBe($structure->root());
     expect($message->hasBodyStructure())->toBeTrue();
     expect($message->flags())->toBe(['\\Seen']);
     expect($message->bodyStructure(fetch: true))->toBe($structure);
     $stream->assertWritten('TAG3 UID FETCH 7 (BODYSTRUCTURE)');
     $stream->assertNotWritten('TAG4');
+});
+
+test('an empty body structure has no parsed parts on real or fake messages', function (): void {
+    $data = parseBodyStructureResponse('* 1 FETCH (UID 7 BODYSTRUCTURE ())');
+    $fake = new FakeMessage(7, bodyStructure: $data);
+    $message = new Message(new Folder(new Mailbox, 'INBOX'), $fake->data());
+
+    expect($fake->data()->bodyStructure())->toBe($data);
+    expect($fake->hasBodyStructure())->toBeFalse();
+    expect($fake->bodyStructure())->toBeNull();
+    expect($message->data()->bodyStructure())->toBe($data);
+    expect($message->hasBodyStructure())->toBeFalse();
+    expect($message->bodyStructure(fetch: true))->toBeNull();
+});
+
+test('nested body parts are fetched using their full section numbers', function (): void {
+    $stream = new FakeStream;
+    $stream->open();
+    $stream->feed([
+        '* OK Welcome to IMAP',
+        'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
+        '* 1 FETCH (UID 7 BODY[1.1] "Hello")',
+        'TAG3 OK FETCH completed',
+        '* 1 FETCH (UID 7 BODY[1.2] "<b>Hello</b>")',
+        'TAG4 OK FETCH completed',
+    ]);
+
+    $mailbox = new Mailbox;
+    $mailbox->connect(new ImapConnection($stream));
+    $message = new Message(new Folder($mailbox, 'INBOX'), new FetchedMessageData([
+        'UID' => 7,
+        'BODYSTRUCTURE' => parseBodyStructureResponse(
+            '* 1 FETCH (UID 7 BODYSTRUCTURE ((("text" "plain" NIL NIL NIL "7bit" 5 1) ("text" "html" NIL NIL NIL "7bit" 12 1) "alternative") "mixed"))'
+        ),
+    ]));
+
+    expect($message->text(fetch: true))->toBe('Hello');
+    expect($message->html(fetch: true))->toBe('<b>Hello</b>');
+
+    $stream->assertWritten('TAG3 UID FETCH 7 (BODY.PEEK[1.1])');
+    $stream->assertWritten('TAG4 UID FETCH 7 (BODY.PEEK[1.2])');
+    $stream->assertNotWritten('BODYSTRUCTURE');
 });
 
 test('empty fetched headers do not trigger repeated fetches', function () {

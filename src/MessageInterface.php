@@ -146,7 +146,7 @@ interface MessageInterface extends FlaggableInterface, Stringable
     /**
      * Get the message's body structure.
      */
-    public function bodyStructure(): ?BodyStructureCollection;
+    public function bodyStructure(): ?BodyStructure;
 
     /**
      * Determine if the message has body structure data.

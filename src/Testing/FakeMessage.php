@@ -3,9 +3,10 @@
 namespace DirectoryTree\ImapEngine\Testing;
 
 use BackedEnum;
+use DirectoryTree\Imap\Connection\Responses\Data\ListData;
 use DirectoryTree\Imap\FetchedMessageData;
 use DirectoryTree\Imap\FetchItemInterface;
-use DirectoryTree\ImapEngine\BodyStructureCollection;
+use DirectoryTree\ImapEngine\BodyStructure;
 use DirectoryTree\ImapEngine\HasFlags;
 use DirectoryTree\ImapEngine\HasMessageAccessors;
 use DirectoryTree\ImapEngine\HasParsedMessage;
@@ -32,7 +33,7 @@ class FakeMessage implements MessageInterface
         protected array $flags = [],
         protected string $contents = '',
         protected ?int $size = null,
-        protected ?BodyStructureCollection $bodyStructure = null,
+        protected ?ListData $bodyStructure = null,
         protected ?int $modSequence = null,
     ) {}
 
@@ -68,8 +69,8 @@ class FakeMessage implements MessageInterface
             $attributes['MODSEQ'] = [$this->modSequence()];
         }
 
-        if ($this->hasBodyStructure()) {
-            $attributes['BODYSTRUCTURE'] = $this->bodyStructure();
+        if ($this->bodyStructure) {
+            $attributes['BODYSTRUCTURE'] = $this->bodyStructure;
         }
 
         return new FetchedMessageData($attributes);
@@ -135,9 +136,9 @@ class FakeMessage implements MessageInterface
     /**
      * {@inheritDoc}
      */
-    public function bodyStructure(): ?BodyStructureCollection
+    public function bodyStructure(): ?BodyStructure
     {
-        return $this->bodyStructure;
+        return BodyStructure::fromListData($this->bodyStructure);
     }
 
     /**
@@ -145,7 +146,7 @@ class FakeMessage implements MessageInterface
      */
     public function hasBodyStructure(): bool
     {
-        return (bool) $this->bodyStructure;
+        return (bool) $this->bodyStructure?->first();
     }
 
     /**

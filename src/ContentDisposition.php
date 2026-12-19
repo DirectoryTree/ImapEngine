@@ -27,9 +27,9 @@ class ContentDisposition implements Arrayable, JsonSerializable
      *
      * @param  array<Token|ListData>  $tokens
      */
-    public static function parse(array $tokens): ?static
+    public static function parse(array $tokens, int $offset = 8): ?static
     {
-        for ($i = 8; $i < count($tokens); $i++) {
+        for ($i = $offset; $i < count($tokens); $i++) {
             if (! $tokens[$i] instanceof ListData) {
                 continue;
             }

@@ -77,6 +77,30 @@ test('append rejects injected flags through the public query API', function () {
     expect($folder->messages()->count())->toBe(0);
 });
 
+test('it reads nested message parts without downloading the entire body', function (): void {
+    $folder = folder();
+    $uid = $folder->messages()->append(new DraftMessage(
+        from: 'foo@example.com',
+        to: 'bar@example.com',
+        text: 'Hello',
+        html: '<b>Hello</b>',
+        attachments: [stub('attachment.txt')],
+    ))->uid();
+
+    $message = $folder->messages()->only(MessageData::bodyStructure())->findOrFail($uid);
+    $structure = $message->bodyStructure();
+
+    expect($structure->contentType())->toBe('multipart/mixed');
+    expect($structure->find('1')->contentType())->toBe('multipart/alternative');
+    expect($structure->text()->partNumber())->toBe('1.1');
+    expect($structure->html()->partNumber())->toBe('1.2');
+    expect($structure->find('2')->filename())->toBe('attachment.txt');
+    expect($message->text(fetch: true))->toBe('Hello');
+    expect($message->html(fetch: true))->toBe('<b>Hello</b>');
+    expect($message->attachments(fetch: true)[0]->contents())->toBe(file_get_contents(stub('attachment.txt')));
+    expect($message->hasBody())->toBeFalse();
+});
+
 test('it fetches partial body sections and hydrates partial query data', function (): void {
     $folder = folder();
     $uid = $folder->messages()->append(

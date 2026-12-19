@@ -14,9 +14,11 @@ class BodyStructurePart implements Arrayable, JsonSerializable
 {
     /**
      * Constructor.
+     *
+     * @param  BodyStructurePart[]  $parts
      */
     public function __construct(
-        protected string $partNumber,
+        protected ?string $partNumber,
         protected string $type,
         protected string $subtype,
         protected array $parameters = [],
@@ -26,77 +28,35 @@ class BodyStructurePart implements Arrayable, JsonSerializable
         protected ?int $size = null,
         protected ?int $lines = null,
         protected ?ContentDisposition $disposition = null,
+        protected array $parts = [],
     ) {}
 
     /**
-     * Parse a single part BODYSTRUCTURE ListData into a BodyStructurePart.
+     * Parse a MIME part and its children from a BODYSTRUCTURE response.
      */
-    public static function fromListData(ListData $data, string $partNumber = '1'): static
+    public static function fromListData(ListData $data, ?string $partNumber = null): static
     {
-        return static::parse($data->tokens(), $partNumber);
+        return $data->first() instanceof ListData
+            ? static::parseMultipart($data, $partNumber)
+            : static::parseSinglePart($data, $partNumber ?? '1');
     }
 
     /**
-     * Parse a single (non-multipart) part.
-     *
-     * @param  array<Token|ListData>  $tokens
+     * Get the IMAP part number. The root of a multipart message is unnumbered.
      */
-    protected static function parse(array $tokens, string $partNumber): static
-    {
-        return new static(
-            partNumber: $partNumber,
-            type: strtolower(static::tokenValueAt($tokens, 0) ?? 'text'),
-            subtype: strtolower(static::tokenValueAt($tokens, 1) ?? 'plain'),
-            parameters: isset($tokens[2]) && $tokens[2] instanceof ListData
-                ? MimeParameterParser::parse($tokens[2]->toKeyValuePairs())
-                : [],
-            id: static::tokenValueAt($tokens, 3),
-            description: is_null($description = static::tokenValueAt($tokens, 4))
-                 ? null
-                 : Str::decodeMimeHeader($description),
-            encoding: static::tokenValueAt($tokens, 5),
-            size: static::tokenIntValueAt($tokens, 6),
-            lines: static::tokenIntValueAt($tokens, 7),
-            disposition: ContentDisposition::parse($tokens),
-        );
-    }
-
-    /**
-     * Safely read a scalar token value from the parsed body structure.
-     *
-     * @param  array<Token|ListData>  $tokens
-     */
-    protected static function tokenValueAt(array $tokens, int $index): ?string
-    {
-        if (is_null($token = $tokens[$index] ?? null)) {
-            return null;
-        }
-
-        if (! $token instanceof Token || $token instanceof Nil) {
-            return null;
-        }
-
-        return $token->value;
-    }
-
-    /**
-     * Safely read an integer token value from the parsed body structure.
-     *
-     * @param  array<Token|ListData>  $tokens
-     */
-    protected static function tokenIntValueAt(array $tokens, int $index): ?int
-    {
-        $value = static::tokenValueAt($tokens, $index);
-
-        return is_null($value) ? null : (int) $value;
-    }
-
-    /**
-     * Get the part number (e.g., "1", "1.2", "2.1.3").
-     */
-    public function partNumber(): string
+    public function partNumber(): ?string
     {
         return $this->partNumber;
+    }
+
+    /**
+     * Get the direct child parts.
+     *
+     * @return BodyStructurePart[]
+     */
+    public function parts(): array
+    {
+        return $this->parts;
     }
 
     /**
@@ -137,6 +97,14 @@ class BodyStructurePart implements Arrayable, JsonSerializable
     public function parameter(string $name): ?string
     {
         return $this->parameters[strtolower($name)] ?? null;
+    }
+
+    /**
+     * Get the multipart boundary.
+     */
+    public function boundary(): ?string
+    {
+        return $this->parameter('boundary');
     }
 
     /**
@@ -204,6 +172,14 @@ class BodyStructurePart implements Arrayable, JsonSerializable
     }
 
     /**
+     * Determine if this is a multipart container.
+     */
+    public function isMultipart(): bool
+    {
+        return $this->type === 'multipart';
+    }
+
+    /**
      * Determine if this is a text part.
      */
     public function isText(): bool
@@ -266,6 +242,7 @@ class BodyStructurePart implements Arrayable, JsonSerializable
             'description' => $this->description,
             'content_type' => $this->contentType(),
             'disposition' => $this->disposition?->toArray(),
+            'parts' => array_map(fn (self $part): array => $part->toArray(), $this->parts),
         ];
     }
 
@@ -275,5 +252,89 @@ class BodyStructurePart implements Arrayable, JsonSerializable
     public function jsonSerialize(): array
     {
         return $this->toArray();
+    }
+
+    /**
+     * Parse the child parts that precede the multipart subtype and parameters.
+     *
+     * @see https://www.rfc-editor.org/rfc/rfc9051#section-6.4.5.1
+     */
+    protected static function parseMultipart(ListData $data, ?string $partNumber): static
+    {
+        $parts = [];
+
+        foreach ($data->tokens() as $index => $token) {
+            if (! $token instanceof ListData) {
+                break;
+            }
+
+            $number = (string) ($index + 1);
+
+            $parts[] = static::fromListData($token, $partNumber ? "{$partNumber}.{$number}" : $number);
+        }
+
+        $offset = count($parts);
+
+        return new static(
+            partNumber: $partNumber,
+            type: 'multipart',
+            subtype: strtolower(static::tokenValueAt($data, $offset) ?? 'mixed'),
+            parameters: static::parametersAt($data, $offset + 1),
+            disposition: ContentDisposition::parse($data->tokens(), $offset + 2),
+            parts: $parts,
+        );
+    }
+
+    /**
+     * Parse the fields of a single MIME part.
+     */
+    protected static function parseSinglePart(ListData $data, string $partNumber): static
+    {
+        $description = static::tokenValueAt($data, 4);
+
+        return new static(
+            partNumber: $partNumber,
+            type: strtolower(static::tokenValueAt($data, 0) ?? 'text'),
+            subtype: strtolower(static::tokenValueAt($data, 1) ?? 'plain'),
+            parameters: static::parametersAt($data, 2),
+            id: static::tokenValueAt($data, 3),
+            description: is_null($description) ? null : Str::decodeMimeHeader($description),
+            encoding: static::tokenValueAt($data, 5),
+            size: static::tokenIntValueAt($data, 6),
+            lines: static::tokenIntValueAt($data, 7),
+            disposition: ContentDisposition::parse($data->tokens()),
+        );
+    }
+
+    /**
+     * Parse a list of MIME parameters.
+     */
+    protected static function parametersAt(ListData $data, int $index): array
+    {
+        $parameters = $data->tokenAt($index);
+
+        return $parameters instanceof ListData
+            ? MimeParameterParser::parse($parameters->toKeyValuePairs())
+            : [];
+    }
+
+    /**
+     * Read a scalar field from the body structure.
+     */
+    protected static function tokenValueAt(ListData $data, int $index): ?string
+    {
+        $token = $data->tokenAt($index);
+
+        return $token instanceof Token && ! $token instanceof Nil ? $token->value : null;
+    }
+
+    /**
+     * Read an integer field from the body structure.
+     */
+    protected static function tokenIntValueAt(ListData $data, int $index): ?int
+    {
+        $value = static::tokenValueAt($data, $index);
+
+        return is_null($value) ? null : (int) $value;
     }
 }

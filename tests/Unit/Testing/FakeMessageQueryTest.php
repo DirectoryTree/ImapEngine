@@ -6,7 +6,6 @@ use DirectoryTree\Imap\Enums\SortDirection;
 use DirectoryTree\Imap\Exceptions\Exception;
 use DirectoryTree\Imap\Exceptions\ImapCapabilityException;
 use DirectoryTree\Imap\Selection\QuickResync;
-use DirectoryTree\ImapEngine\BodyStructureCollection;
 use DirectoryTree\ImapEngine\Collections\MessageCollection;
 use DirectoryTree\ImapEngine\Enums\ImapFlag;
 use DirectoryTree\ImapEngine\MessageData;
@@ -563,8 +562,10 @@ test('fake synchronization returns messages that vanished after the checkpoint',
     expect(collect(unserialize(serialize($filtered)))->sole()->uids()->all())->toBe([6]);
 });
 
-test('fake synchronization returns only the configured fetch items', function () {
-    $bodyStructure = new BodyStructureCollection;
+test('fake synchronization returns only the configured fetch items', function (): void {
+    $bodyStructure = parseBodyStructureResponse(
+        '* 1 FETCH (UID 7 BODYSTRUCTURE ("text" "plain" NIL NIL NIL "7bit" 123 5))'
+    );
 
     $folder = new FakeFolder('INBOX', messages: new MessageCollection([
         new FakeMessage(
@@ -586,7 +587,8 @@ test('fake synchronization returns only the configured fetch items', function ()
     expect($message->uid())->toBe(7)
         ->and($message->modSequence())->toBe(43)
         ->and($message->size())->toBe(123)
-        ->and($message->get('BODYSTRUCTURE'))->toBe($bodyStructure)
+        ->and($message->bodyStructure())->toBe($bodyStructure)
+        ->and($message->get('BODYSTRUCTURE'))->toBe(['text', 'plain', null, null, null, '7bit', '123', '5'])
         ->and($message->has('FLAGS'))->toBeFalse();
 });
 

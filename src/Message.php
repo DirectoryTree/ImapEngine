@@ -30,7 +30,7 @@ class Message implements Arrayable, JsonSerializable, MessageInterface
     /**
      * The parsed body structure.
      */
-    protected ?BodyStructureCollection $bodyStructure = null;
+    protected ?BodyStructure $bodyStructure = null;
 
     /**
      * Create a message from the data fetched for a folder.
@@ -140,26 +140,13 @@ class Message implements Arrayable, JsonSerializable, MessageInterface
     /**
      * Get the message's body structure.
      */
-    public function bodyStructure(bool $fetch = false): ?BodyStructureCollection
+    public function bodyStructure(bool $fetch = false): ?BodyStructure
     {
-        if ($this->bodyStructure) {
-            return $this->bodyStructure;
-        }
-
-        if (! $this->data->has('BODYSTRUCTURE') && $fetch) {
+        if ($fetch && ! $this->data->has('BODYSTRUCTURE')) {
             $this->fetchBodyStructureData();
         }
 
-        $structure = $this->data->bodyStructure();
-
-        if (! $tokens = $structure?->tokens()) {
-            return null;
-        }
-
-        // If the first token is a list, it's a multipart message.
-        return $this->bodyStructure = head($tokens) instanceof ListData
-            ? BodyStructureCollection::fromListData($structure)
-            : new BodyStructureCollection(parts: [BodyStructurePart::fromListData($structure)]);
+        return $this->bodyStructure ??= BodyStructure::fromListData($this->data->bodyStructure());
     }
 
     /**
@@ -167,7 +154,7 @@ class Message implements Arrayable, JsonSerializable, MessageInterface
      */
     public function hasBodyStructure(): bool
     {
-        return ! is_null($this->data->bodyStructure());
+        return (bool) $this->data->bodyStructure()?->first();
     }
 
     /**

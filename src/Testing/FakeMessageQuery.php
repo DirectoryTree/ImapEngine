@@ -91,10 +91,12 @@ class FakeMessageQuery implements MessageQueryInterface
 
         $this->assertCanFetchChanges($vanished);
 
+        $items = $this->items ?: [MessageData::flags()];
+
         $messages = $this->messages()->toBase()
             ->filter(fn (FakeMessage $message) => in_array($message->uid(), $uids, true))
             ->filter(fn (FakeMessage $message) => ($message->modSequence() ?? 0) > $modSequence)
-            ->map(fn (FakeMessage $message) => $this->fetchedData($message))
+            ->map(fn (FakeMessage $message): FetchedMessageData => $message->data()->only('UID', 'MODSEQ', ...$items))
             ->values();
 
         $vanishedUids = $vanished
@@ -107,28 +109,6 @@ class FakeMessageQuery implements MessageQueryInterface
                 ? [new Vanished(SequenceSet::format($vanishedUids), earlier: true)]
                 : []),
         );
-    }
-
-    /**
-     * Get the fetched data for the given message.
-     */
-    protected function fetchedData(FakeMessage $message): FetchedMessageData
-    {
-        $items = $this->items ?: [MessageData::flags()];
-
-        $items[] = MessageData::modSequence();
-
-        $data = $message->data();
-
-        $attributes = ['UID' => $message->uid()];
-
-        foreach ($items as $item) {
-            if ($data->has($item)) {
-                $attributes[$item->key()] = $data->get($item);
-            }
-        }
-
-        return new FetchedMessageData($attributes);
     }
 
     /**
