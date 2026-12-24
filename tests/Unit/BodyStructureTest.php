@@ -1,9 +1,84 @@
 <?php
 
-use DirectoryTree\ImapEngine\BodyStructureCollection;
+use DirectoryTree\ImapEngine\BodyStructure;
 use DirectoryTree\ImapEngine\BodyStructurePart;
 
-test('it parses a simple text/plain message as BodyStructurePart', function () {
+test('a single part is the root of the body structure', function (): void {
+    $data = parseBodyStructureResponse(
+        '* 1 FETCH (BODYSTRUCTURE ("text" "plain" ("charset" "utf-8") NIL NIL "7bit" 100 5) UID 1)'
+    );
+
+    $structure = BodyStructure::fromListData($data);
+
+    expect($structure->contentType())->toBe('text/plain');
+    expect($structure->subtype())->toBe('plain');
+    expect($structure->parameters())->toBe(['charset' => 'utf-8']);
+    expect($structure->isMultipart())->toBeFalse();
+    expect($structure->root())->toBe($structure->text());
+    expect($structure->find('1'))->toBe($structure->root());
+    expect($structure->root()->parts())->toBe([]);
+    expect($structure->parts())->toBe([$structure->root()]);
+    expect($structure->flatten())->toBe([$structure->root()]);
+    expect($structure->toArray())->toBe($structure->root()->toArray());
+    expect($structure)->toHaveCount(1);
+});
+
+test('a multipart message with one child retains its own content type and boundary', function (): void {
+    $data = parseBodyStructureResponse(
+        '* 1 FETCH (BODYSTRUCTURE (("text" "plain" NIL NIL NIL "7bit" 11 1) "mixed" ("boundary" "solo")) UID 1)'
+    );
+
+    $structure = BodyStructure::fromListData($data);
+
+    expect($structure)->toHaveCount(1);
+    expect($structure->isMultipart())->toBeTrue();
+    expect($structure->contentType())->toBe('multipart/mixed');
+    expect($structure->boundary())->toBe('solo');
+    expect($structure->root()->partNumber())->toBeNull();
+    expect($structure->find('1'))->toBe($structure->text());
+    expect($structure->text()->contentType())->toBe('text/plain');
+});
+
+test('it finds numbered multipart parents as well as their children', function (): void {
+    $data = parseBodyStructureResponse(
+        '* 1 FETCH (BODYSTRUCTURE ((("text" "plain" NIL NIL NIL "7bit" 11 1) ("text" "html" NIL NIL NIL "7bit" 18 1) "alternative" ("boundary" "inner")) ("application" "pdf" NIL NIL NIL "base64" 42 NIL ("attachment" ("filename" "invoice.pdf"))) "mixed" ("boundary" "outer")) UID 1)'
+    );
+
+    $structure = BodyStructure::fromListData($data);
+    $alternative = $structure->find('1');
+    $attachment = $structure->find('2');
+
+    expect($alternative)->toBeInstanceOf(BodyStructurePart::class);
+    expect($alternative->contentType())->toBe('multipart/alternative');
+    expect($alternative->boundary())->toBe('inner');
+    expect($alternative->parts())->toBe([$structure->text(), $structure->html()]);
+    expect($structure->boundary())->toBe('outer');
+    expect($structure->parts())->toBe([$alternative, $attachment]);
+    expect($structure->find('1.1'))->toBe($structure->text());
+    expect($structure->find('1.2'))->toBe($structure->html());
+    expect($structure->find('1.3'))->toBeNull();
+    expect($structure->flatten())->toBe([$structure->text(), $structure->html(), $attachment]);
+    expect($structure->attachments())->toBe([$attachment]);
+    expect($attachment->filename())->toBe('invoice.pdf');
+
+    $array = json_decode(json_encode($structure), true);
+
+    expect($array['parts'][0]['part_number'])->toBe('1');
+    expect($array['parts'][0]['parts'][1]['part_number'])->toBe('1.2');
+});
+
+test('multipart disposition and language fields are kept separate from parameters', function (): void {
+    $data = parseBodyStructureResponse(
+        '* 1 FETCH (BODYSTRUCTURE (("text" "plain" NIL NIL NIL "7bit" 11 1) "mixed" NIL ("inline" NIL) ("en" "fr")) UID 1)'
+    );
+
+    $structure = BodyStructure::fromListData($data);
+
+    expect($structure->parameters())->toBe([]);
+    expect($structure->root()->isInline())->toBeTrue();
+});
+
+test('it parses a simple text/plain message as BodyStructurePart', function (): void {
     $listData = parseBodyStructureResponse(
         '* 1 FETCH (BODYSTRUCTURE ("text" "plain" ("charset" "utf-8") NIL NIL "7bit" 100 5 NIL NIL NIL) UID 1)'
     );
@@ -20,7 +95,7 @@ test('it parses a simple text/plain message as BodyStructurePart', function () {
     expect($part->description())->toBeNull();
 });
 
-test('it preserves plain content descriptions', function () {
+test('it preserves plain content descriptions', function (): void {
     $listData = parseBodyStructureResponse(
         '* 1 FETCH (BODYSTRUCTURE ("application" "pdf" NIL NIL "A PDF invoice" "base64" 5000 NIL NIL NIL NIL) UID 1)'
     );
@@ -31,7 +106,7 @@ test('it preserves plain content descriptions', function () {
     expect($part->toArray()['description'])->toBe('A PDF invoice');
 });
 
-test('it decodes MIME encoded content descriptions', function () {
+test('it decodes MIME encoded content descriptions', function (): void {
     $listData = parseBodyStructureResponse(
         '* 1 FETCH (BODYSTRUCTURE ("application" "pdf" NIL NIL "=?iso-8859-1?Q?123456_-_von_Beispiel_GmbH_vom_01.01.2025_Pauschale?= =?iso-8859-1?Q?_f=FCr_Zustellungen=5F.pdf?=" "base64" 5000 NIL NIL NIL NIL) UID 1)'
     );
@@ -42,78 +117,78 @@ test('it decodes MIME encoded content descriptions', function () {
     expect($part->toArray()['description'])->toBe('123456 - von Beispiel GmbH vom 01.01.2025 Pauschale für Zustellungen_.pdf');
 });
 
-test('it parses a multipart/alternative message as BodyStructureCollection', function () {
+test('it parses a multipart/alternative message as BodyStructure', function (): void {
     $listData = parseBodyStructureResponse(
         '* 1 FETCH (BODYSTRUCTURE (("text" "plain" ("charset" "utf-8") NIL NIL "quoted-printable" 11 1 NIL NIL NIL) ("text" "html" ("charset" "utf-8") NIL NIL "quoted-printable" 18 1 NIL NIL NIL) "alternative" ("boundary" "Aq14h3UL") NIL NIL) UID 1)'
     );
 
-    $collection = BodyStructureCollection::fromListData($listData);
+    $structure = BodyStructure::fromListData($listData);
 
-    expect($collection)->toBeInstanceOf(BodyStructureCollection::class);
-    expect($collection->contentType())->toBe('multipart/alternative');
-    expect($collection->parts())->toHaveCount(2);
+    expect($structure)->toBeInstanceOf(BodyStructure::class);
+    expect($structure->contentType())->toBe('multipart/alternative');
+    expect($structure->parts())->toHaveCount(2);
 
-    $textPart = $collection->text();
+    $textPart = $structure->text();
     expect($textPart)->not->toBeNull();
     expect($textPart->contentType())->toBe('text/plain');
     expect($textPart->partNumber())->toBe('1');
 
-    $htmlPart = $collection->html();
+    $htmlPart = $structure->html();
     expect($htmlPart)->not->toBeNull();
     expect($htmlPart->contentType())->toBe('text/html');
     expect($htmlPart->partNumber())->toBe('2');
 });
 
-test('it flattens all parts in a collection', function () {
+test('it flattens the body structure', function (): void {
     $listData = parseBodyStructureResponse(
         '* 1 FETCH (BODYSTRUCTURE (("text" "plain" ("charset" "utf-8") NIL NIL "7bit" 100 5 NIL NIL NIL) ("text" "html" ("charset" "utf-8") NIL NIL "7bit" 200 10 NIL NIL NIL) "alternative" ("boundary" "abc") NIL NIL) UID 1)'
     );
 
-    $collection = BodyStructureCollection::fromListData($listData);
-    $parts = $collection->flatten();
+    $structure = BodyStructure::fromListData($listData);
+    $parts = $structure->flatten();
 
     expect($parts)->toHaveCount(2);
     expect($parts[0]->isText())->toBeTrue();
     expect($parts[1]->isHtml())->toBeTrue();
 });
 
-test('it finds part by part number in a collection', function () {
+test('it finds a part by its number', function (): void {
     $listData = parseBodyStructureResponse(
         '* 1 FETCH (BODYSTRUCTURE (("text" "plain" ("charset" "utf-8") NIL NIL "7bit" 100 5 NIL NIL NIL) ("text" "html" ("charset" "utf-8") NIL NIL "7bit" 200 10 NIL NIL NIL) "alternative" ("boundary" "abc") NIL NIL) UID 1)'
     );
 
-    $collection = BodyStructureCollection::fromListData($listData);
+    $structure = BodyStructure::fromListData($listData);
 
-    $part = $collection->find('2');
+    $part = $structure->find('2');
     expect($part)->not->toBeNull();
     expect($part->isHtml())->toBeTrue();
 
-    $notFound = $collection->find('99');
+    $notFound = $structure->find('99');
     expect($notFound)->toBeNull();
 });
 
-test('it detects attachments in a collection', function () {
+test('it detects attachments in the body structure', function (): void {
     $listData = parseBodyStructureResponse(
         '* 1 FETCH (BODYSTRUCTURE (("text" "plain" ("charset" "utf-8") NIL NIL "7bit" 100 5 NIL NIL NIL) ("application" "pdf" ("name" "document.pdf") NIL NIL "base64" 5000 NIL ("attachment" ("filename" "document.pdf")) NIL NIL) "mixed" ("boundary" "abc") NIL NIL) UID 1)'
     );
 
-    $collection = BodyStructureCollection::fromListData($listData);
+    $structure = BodyStructure::fromListData($listData);
 
-    expect($collection->hasAttachments())->toBeTrue();
-    expect($collection->attachmentCount())->toBe(1);
+    expect($structure->hasAttachments())->toBeTrue();
+    expect($structure->attachmentCount())->toBe(1);
 
-    $attachments = $collection->attachments();
+    $attachments = $structure->attachments();
     expect($attachments[0]->filename())->toBe('document.pdf');
     expect($attachments[0]->contentType())->toBe('application/pdf');
 });
 
-test('it decodes continued attachment filenames', function () {
+test('it decodes continued attachment filenames', function (): void {
     $listData = parseBodyStructureResponse(
         '* 1 FETCH (BODYSTRUCTURE (("text" "plain" ("charset" "utf-8") NIL NIL "7bit" 100 5 NIL NIL NIL) ("application" "pdf" ("name*1" "attachment_name_part_1.pdf" "name*0" "attachment_name_part_0") NIL NIL "base64" 5000 NIL ("attachment" ("filename*1" "attachment_name_part_1.pdf" "filename*0" "attachment_name_part_0")) NIL NIL) "mixed" ("boundary" "abc") NIL NIL) UID 1)'
     );
 
-    $collection = BodyStructureCollection::fromListData($listData);
-    $attachment = $collection->attachments()[0];
+    $structure = BodyStructure::fromListData($listData);
+    $attachment = $structure->attachments()[0];
 
     expect($attachment->filename())->toBe('attachment_name_part_0attachment_name_part_1.pdf');
     expect($attachment->parameters())->toBe([
@@ -124,13 +199,13 @@ test('it decodes continued attachment filenames', function () {
     ]);
 });
 
-test('it decodes extended content type names when no disposition is present', function () {
+test('it decodes extended content type names when no disposition is present', function (): void {
     $listData = parseBodyStructureResponse(
         '* 1 FETCH (BODYSTRUCTURE (("text" "plain" ("charset" "utf-8") NIL NIL "7bit" 100 5 NIL NIL NIL) ("application" "pdf" ("name*1" "2026.pdf" "name*0*" "utf-8\'\'invoice%20") NIL NIL "base64" 5000 NIL NIL NIL NIL) "mixed" ("boundary" "abc") NIL NIL) UID 1)'
     );
 
-    $collection = BodyStructureCollection::fromListData($listData);
-    $attachment = $collection->attachments()[0];
+    $structure = BodyStructure::fromListData($listData);
+    $attachment = $structure->attachments()[0];
 
     expect($attachment->filename())->toBe('invoice 2026.pdf');
     expect($attachment->parameters())->toBe([
@@ -138,7 +213,7 @@ test('it decodes extended content type names when no disposition is present', fu
     ]);
 });
 
-test('it converts BodyStructurePart to array', function () {
+test('it converts BodyStructurePart to array', function (): void {
     $listData = parseBodyStructureResponse(
         '* 1 FETCH (BODYSTRUCTURE ("text" "plain" ("charset" "utf-8") NIL NIL "7bit" 100 5 NIL NIL NIL) UID 1)'
     );
@@ -153,13 +228,13 @@ test('it converts BodyStructurePart to array', function () {
     expect($array['content_type'])->toBe('text/plain');
 });
 
-test('it converts BodyStructureCollection to array', function () {
+test('it converts BodyStructure to array', function (): void {
     $listData = parseBodyStructureResponse(
         '* 1 FETCH (BODYSTRUCTURE (("text" "plain" ("charset" "utf-8") NIL NIL "7bit" 100 5 NIL NIL NIL) ("text" "html" ("charset" "utf-8") NIL NIL "7bit" 200 10 NIL NIL NIL) "alternative" ("boundary" "abc") NIL NIL) UID 1)'
     );
 
-    $collection = BodyStructureCollection::fromListData($listData);
-    $array = $collection->toArray();
+    $structure = BodyStructure::fromListData($listData);
+    $array = $structure->toArray();
 
     expect($array)->toBeArray();
     expect($array['content_type'])->toBe('multipart/alternative');
@@ -167,13 +242,13 @@ test('it converts BodyStructureCollection to array', function () {
     expect($array['parts'])->toHaveCount(2);
 });
 
-test('it identifies inline disposition in body structure part', function () {
+test('it identifies inline disposition in body structure part', function (): void {
     $listData = parseBodyStructureResponse(
         '* 1 FETCH (BODYSTRUCTURE (("text" "html" ("charset" "utf-8") NIL NIL "7bit" 100 5 NIL NIL NIL) ("image" "png" ("name" "logo.png") "<cid123>" NIL "base64" 1000 NIL ("inline" ("filename" "logo.png")) NIL NIL) "related" ("boundary" "abc") NIL NIL) UID 1)'
     );
 
-    $collection = BodyStructureCollection::fromListData($listData);
-    $parts = $collection->flatten();
+    $structure = BodyStructure::fromListData($listData);
+    $parts = $structure->flatten();
 
     $imagePart = $parts[1];
     expect($imagePart->isInline())->toBeTrue();
@@ -181,7 +256,7 @@ test('it identifies inline disposition in body structure part', function () {
     expect($imagePart->id())->toBe('<cid123>');
 });
 
-test('it does not emit warnings when non-scalar tokens appear in message/rfc822 structure fields', function () {
+test('it does not emit warnings when non-scalar tokens appear in message/rfc822 structure fields', function (): void {
     $listData = parseBodyStructureResponse(
         '* 1 FETCH (BODYSTRUCTURE ("MESSAGE" "RFC822" NIL NIL NIL "7BIT" 3456 (NIL NIL NIL NIL NIL NIL NIL NIL NIL NIL) ("TEXT" "PLAIN" ("charset" "utf-8") NIL NIL "7BIT" 100 10 NIL NIL NIL) 42) UID 1)'
     );
@@ -201,25 +276,25 @@ test('it does not emit warnings when non-scalar tokens appear in message/rfc822 
     expect($part->lines())->toBeNull();
 });
 
-test('it makes BodyStructureCollection countable', function () {
+test('it makes BodyStructure countable', function (): void {
     $listData = parseBodyStructureResponse(
         '* 1 FETCH (BODYSTRUCTURE (("text" "plain" ("charset" "utf-8") NIL NIL "7bit" 100 5 NIL NIL NIL) ("text" "html" ("charset" "utf-8") NIL NIL "7bit" 200 10 NIL NIL NIL) "alternative" ("boundary" "abc") NIL NIL) UID 1)'
     );
 
-    $collection = BodyStructureCollection::fromListData($listData);
+    $structure = BodyStructure::fromListData($listData);
 
-    expect(count($collection))->toBe(2);
+    expect(count($structure))->toBe(2);
 });
 
-test('it makes BodyStructureCollection iterable', function () {
+test('it makes BodyStructure iterable', function (): void {
     $listData = parseBodyStructureResponse(
         '* 1 FETCH (BODYSTRUCTURE (("text" "plain" ("charset" "utf-8") NIL NIL "7bit" 100 5 NIL NIL NIL) ("text" "html" ("charset" "utf-8") NIL NIL "7bit" 200 10 NIL NIL NIL) "alternative" ("boundary" "abc") NIL NIL) UID 1)'
     );
 
-    $collection = BodyStructureCollection::fromListData($listData);
+    $structure = BodyStructure::fromListData($listData);
     $parts = [];
 
-    foreach ($collection as $part) {
+    foreach ($structure as $part) {
         $parts[] = $part;
     }
 

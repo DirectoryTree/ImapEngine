@@ -2,6 +2,7 @@
 
 namespace DirectoryTree\ImapEngine\Support;
 
+use DirectoryTree\Imap\Support\Str;
 use ZBateson\MailMimeParser\Header\ParameterHeader;
 
 class MimeParameterParser

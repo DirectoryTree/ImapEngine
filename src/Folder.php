@@ -3,14 +3,13 @@
 namespace DirectoryTree\ImapEngine;
 
 use Closure;
+use DirectoryTree\Imap\Connection\ConnectionInterface;
+use DirectoryTree\Imap\ExpungeResult;
+use DirectoryTree\Imap\Selection\OptionInterface;
+use DirectoryTree\Imap\SelectionResult;
 use DirectoryTree\ImapEngine\Connection\ImapQueryBuilder;
-use DirectoryTree\ImapEngine\Connection\Responses\UntaggedResponse;
-use DirectoryTree\ImapEngine\Enums\ImapFetchIdentifier;
-use DirectoryTree\ImapEngine\Exceptions\Exception;
-use DirectoryTree\ImapEngine\Exceptions\ImapCapabilityException;
-use DirectoryTree\ImapEngine\Support\Str;
+use DirectoryTree\ImapEngine\Support\FolderPath;
 use Illuminate\Contracts\Support\Arrayable;
-use Illuminate\Support\ItemNotFoundException;
 use JsonSerializable;
 
 class Folder implements Arrayable, FolderInterface, JsonSerializable
@@ -18,14 +17,41 @@ class Folder implements Arrayable, FolderInterface, JsonSerializable
     use ComparesFolders;
 
     /**
+     * The folder's cached attributes and hierarchy delimiter.
+     */
+    protected ?FolderMetadata $metadata;
+
+    /**
      * Constructor.
      */
     public function __construct(
         protected Mailbox $mailbox,
         protected string $path,
-        protected array $flags = [],
-        protected string $delimiter = '/',
-    ) {}
+        array $attributes = [],
+        string $delimiter = '/',
+    ) {
+        $this->metadata = new FolderMetadata($attributes, $delimiter);
+    }
+
+    /**
+     * Create a folder from its UTF-8 path and load its metadata on demand.
+     */
+    public static function lazy(Mailbox $mailbox, string $path): static
+    {
+        $folder = new static($mailbox, $path);
+
+        $folder->metadata = null;
+
+        return $folder;
+    }
+
+    /**
+     * Give the cloned folder its own mailbox connection.
+     */
+    public function __clone(): void
+    {
+        $this->mailbox = clone $this->mailbox;
+    }
 
     /**
      * Get the folder's mailbox.
@@ -36,7 +62,23 @@ class Folder implements Arrayable, FolderInterface, JsonSerializable
     }
 
     /**
-     * Get the folder path.
+     * {@inheritDoc}
+     */
+    public function connection(bool $refresh = false): ConnectionInterface
+    {
+        $connection = $this->mailbox->connection();
+
+        if ($refresh && $this->mailbox->selected($this)) {
+            $connection->noop();
+        } else {
+            $this->select();
+        }
+
+        return $connection;
+    }
+
+    /**
+     * {@inheritDoc}
      */
     public function path(): string
     {
@@ -44,13 +86,13 @@ class Folder implements Arrayable, FolderInterface, JsonSerializable
     }
 
     /**
-     * Get the folder flags.
+     * Get the folder attributes.
      *
      * @return string[]
      */
-    public function flags(): array
+    public function attributes(): array
     {
-        return $this->flags;
+        return $this->getMetadata()->attributes;
     }
 
     /**
@@ -58,7 +100,7 @@ class Folder implements Arrayable, FolderInterface, JsonSerializable
      */
     public function delimiter(): string
     {
-        return $this->delimiter;
+        return $this->getMetadata()->delimiter;
     }
 
     /**
@@ -66,9 +108,11 @@ class Folder implements Arrayable, FolderInterface, JsonSerializable
      */
     public function name(): string
     {
-        return Str::fromImapUtf7(
-            last(explode($this->delimiter, $this->path))
-        );
+        if ($this->path === 'INBOX') {
+            return $this->path;
+        }
+
+        return last(explode($this->delimiter(), $this->path));
     }
 
     /**
@@ -84,57 +128,28 @@ class Folder implements Arrayable, FolderInterface, JsonSerializable
      */
     public function messages(): MessageQuery
     {
-        // Ensure the folder is selected.
-        $this->select(true);
-
         return new MessageQuery($this, new ImapQueryBuilder);
     }
 
     /**
      * {@inheritDoc}
      */
-    public function idle(callable $callback, ?callable $query = null, callable|int $timeout = 300): void
+    public function events(callable $callback, callable|int $timeout = 300, OptionInterface ...$options): void
     {
-        if (! in_array('IDLE', $this->mailbox->capabilities())) {
-            throw new ImapCapabilityException('Unable to IDLE. IMAP server does not support IDLE capability.');
-        }
-
         // Normalize timeout into a closure.
         if (is_callable($timeout) && ! $timeout instanceof Closure) {
             $timeout = $timeout(...);
         }
 
-        // The message query to use when fetching messages.
-        $query ??= fn (MessageQuery $query) => $query;
+        (new Watch(clone $this, $timeout, $options))->await($callback);
+    }
 
-        // Fetch the message by message number.
-        $fetch = fn (int $msgn) => (
-            $query($this->messages())->findOrFail($msgn, ImapFetchIdentifier::MessageNumber)
-        );
-
-        (new Idle(clone $this->mailbox, $this->path, $timeout))->await(
-            function (int $msgn) use ($callback, $fetch) {
-                if (! $this->mailbox->connected()) {
-                    $this->mailbox->connect();
-                }
-
-                try {
-                    $message = $fetch($msgn);
-                } catch (ItemNotFoundException) {
-                    // The message wasn't found. We will skip
-                    // it and continue awaiting new messages.
-                    return;
-                } catch (Exception) {
-                    // Something else happened. We will attempt
-                    // reconnecting and re-fetching the message.
-                    $this->mailbox->reconnect();
-
-                    $message = $fetch($msgn);
-                }
-
-                $callback($message);
-            }
-        );
+    /**
+     * {@inheritDoc}
+     */
+    public function idle(callable $callback, ?callable $query = null, callable|int $timeout = 300, OptionInterface ...$options): void
+    {
+        (new Idle($this))->await($callback, $query, $timeout, ...$options);
     }
 
     /**
@@ -142,22 +157,11 @@ class Folder implements Arrayable, FolderInterface, JsonSerializable
      */
     public function poll(callable $callback, ?callable $query = null, callable|int $frequency = 60): void
     {
-        (new Poll(clone $this->mailbox, $this->path, $frequency))->start(
-            function (MessageInterface $message) use ($callback) {
-                if (! $this->mailbox->connected()) {
-                    $this->mailbox->connect();
-                }
+        if (is_callable($frequency) && ! $frequency instanceof Closure) {
+            $frequency = $frequency(...);
+        }
 
-                try {
-                    $callback($message);
-                } catch (Exception) {
-                    // Something unexpected happened. We will attempt
-                    // reconnecting and continue polling for messages.
-                    $this->mailbox->reconnect();
-                }
-            },
-            $query ?? fn (MessageQuery $query) => $query
-        );
+        (new Poll(clone $this, $frequency))->start($callback, $query);
     }
 
     /**
@@ -165,7 +169,10 @@ class Folder implements Arrayable, FolderInterface, JsonSerializable
      */
     public function move(string $newPath): void
     {
-        $this->mailbox->connection()->rename($this->path, $newPath);
+        $this->mailbox->connection()->rename(
+            $this->getEncodedPath(),
+            FolderPath::encode($this->mailbox, $newPath),
+        );
 
         $this->path = $newPath;
     }
@@ -173,9 +180,17 @@ class Folder implements Arrayable, FolderInterface, JsonSerializable
     /**
      * {@inheritDoc}
      */
-    public function select(bool $force = false): void
+    public function select(bool $force = false, OptionInterface ...$options): SelectionResult
     {
-        $this->mailbox->select($this, $force);
+        return $this->mailbox->select($this, $force, ...$options);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function examine(OptionInterface ...$options): SelectionResult
+    {
+        return $this->mailbox->examine($this, ...$options);
     }
 
     /**
@@ -183,17 +198,13 @@ class Folder implements Arrayable, FolderInterface, JsonSerializable
      */
     public function quota(): array
     {
-        if (! in_array('QUOTA', $this->mailbox->capabilities())) {
-            throw new ImapCapabilityException(
-                'Unable to fetch mailbox quotas. IMAP server does not support QUOTA capability.'
-            );
-        }
+        $this->mailbox->capabilities()->require('QUOTA');
 
-        $responses = $this->mailbox->connection()->quotaRoot($this->path);
+        $responses = $this->mailbox->connection()->getQuotaRoot($this->getEncodedPath());
 
         $values = [];
 
-        foreach ($responses as $response) {
+        foreach ($responses->untagged('QUOTA') as $response) {
             $resource = $response->tokenAt(2);
 
             $tokens = $response->tokenAt(3)->tokens();
@@ -214,7 +225,7 @@ class Folder implements Arrayable, FolderInterface, JsonSerializable
      */
     public function status(): array
     {
-        $response = $this->mailbox->connection()->status($this->path);
+        $response = $this->mailbox->connection()->status($this->getEncodedPath());
 
         $tokens = $response->tokenAt(3)->tokens();
 
@@ -231,21 +242,9 @@ class Folder implements Arrayable, FolderInterface, JsonSerializable
     /**
      * {@inheritDoc}
      */
-    public function examine(): array
+    public function expunge(array|int|null $uids = null): ExpungeResult
     {
-        return $this->mailbox->connection()->examine($this->path)->map(
-            fn (UntaggedResponse $response) => $response->toArray()
-        )->all();
-    }
-
-    /**
-     * {@inheritDoc}
-     */
-    public function expunge(): array
-    {
-        return $this->mailbox->connection()->expunge()->map(
-            fn (UntaggedResponse $response) => $response->tokenAt(1)->value
-        )->all();
+        return $this->connection()->expunge($uids);
     }
 
     /**
@@ -253,7 +252,7 @@ class Folder implements Arrayable, FolderInterface, JsonSerializable
      */
     public function delete(): void
     {
-        $this->mailbox->connection()->delete($this->path);
+        $this->mailbox->connection()->delete($this->getEncodedPath());
     }
 
     /**
@@ -263,8 +262,8 @@ class Folder implements Arrayable, FolderInterface, JsonSerializable
     {
         return [
             'path' => $this->path,
-            'flags' => $this->flags,
-            'delimiter' => $this->delimiter,
+            'attributes' => $this->attributes(),
+            'delimiter' => $this->delimiter(),
         ];
     }
 
@@ -274,5 +273,23 @@ class Folder implements Arrayable, FolderInterface, JsonSerializable
     public function jsonSerialize(): array
     {
         return $this->toArray();
+    }
+
+    /**
+     * Get the folder path for the current IMAP session.
+     */
+    protected function getEncodedPath(): string
+    {
+        return FolderPath::encode($this->mailbox, $this->path);
+    }
+
+    /**
+     * Get the folder's metadata, loading it on first access.
+     */
+    protected function getMetadata(): FolderMetadata
+    {
+        return $this->metadata ??= FolderMetadata::from(
+            $this->mailbox->folders()->findOrFail($this->path)
+        );
     }
 }

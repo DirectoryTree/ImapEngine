@@ -2,8 +2,8 @@
 
 namespace DirectoryTree\ImapEngine;
 
-use DirectoryTree\ImapEngine\Connection\Responses\Data\ListData;
-use DirectoryTree\ImapEngine\Connection\Tokens\Token;
+use DirectoryTree\Imap\Connection\Responses\Data\ListData;
+use DirectoryTree\Imap\Connection\Tokens\Token;
 use DirectoryTree\ImapEngine\Enums\ContentDispositionType;
 use DirectoryTree\ImapEngine\Support\MimeParameterParser;
 use Illuminate\Contracts\Support\Arrayable;
@@ -27,9 +27,9 @@ class ContentDisposition implements Arrayable, JsonSerializable
      *
      * @param  array<Token|ListData>  $tokens
      */
-    public static function parse(array $tokens): ?static
+    public static function parse(array $tokens, int $offset = 8): ?static
     {
-        for ($i = 8; $i < count($tokens); $i++) {
+        for ($i = $offset; $i < count($tokens); $i++) {
             if (! $tokens[$i] instanceof ListData) {
                 continue;
             }

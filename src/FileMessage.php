@@ -4,6 +4,7 @@ namespace DirectoryTree\ImapEngine;
 
 use BackedEnum;
 use BadMethodCallException;
+use DirectoryTree\Imap\FetchedMessageData;
 
 class FileMessage implements MessageInterface
 {
@@ -19,6 +20,14 @@ class FileMessage implements MessageInterface
     /**
      * {@inheritDoc}
      */
+    public function data(): FetchedMessageData
+    {
+        throw new BadMethodCallException('FileMessage does not support fetched message data');
+    }
+
+    /**
+     * {@inheritDoc}
+     */
     public function uid(): int
     {
         throw new BadMethodCallException('FileMessage does not support a UID');
@@ -30,6 +39,14 @@ class FileMessage implements MessageInterface
     public function size(): ?int
     {
         return strlen($this->contents);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function modSequence(): ?int
+    {
+        return null;
     }
 
     /**
@@ -68,7 +85,7 @@ class FileMessage implements MessageInterface
     /**
      * {@inheritDoc}
      */
-    public function bodyStructure(): ?BodyStructureCollection
+    public function bodyStructure(): ?BodyStructure
     {
         return null;
     }
@@ -84,7 +101,7 @@ class FileMessage implements MessageInterface
     /**
      * {@inheritDoc}
      */
-    public function bodyPart(string $partNumber, bool $peek = true): ?string
+    public function bodyPart(string $partNumber, bool $peek = true, int $offset = 0, ?int $length = null): ?string
     {
         throw new BadMethodCallException('FileMessage does not support fetching body parts');
     }

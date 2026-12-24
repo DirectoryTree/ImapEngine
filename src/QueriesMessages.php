@@ -2,9 +2,18 @@
 
 namespace DirectoryTree\ImapEngine;
 
+use DirectoryTree\Imap\Enums\ImapSortDirection;
+use DirectoryTree\Imap\Enums\ImapSortKey;
+use DirectoryTree\Imap\FetchItemInterface;
+use DirectoryTree\Imap\ImapSort;
+use DirectoryTree\Imap\ImapSortCriterion;
+use DirectoryTree\ImapEngine\Collections\MessageCollection;
+use DirectoryTree\ImapEngine\Connection\CompiledSearch;
 use DirectoryTree\ImapEngine\Connection\ImapQueryBuilder;
-use DirectoryTree\ImapEngine\Enums\ImapSortKey;
+use DirectoryTree\ImapEngine\Support\Enum;
 use DirectoryTree\ImapEngine\Support\ForwardsCalls;
+use Generator;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Traits\Conditionable;
 
 trait QueriesMessages
@@ -27,58 +36,30 @@ trait QueriesMessages
     protected ?int $limit = null;
 
     /**
-     * Whether to fetch the message body.
-     */
-    protected bool $fetchBody = false;
-
-    /**
-     * Whether to fetch the message flags.
-     */
-    protected bool $fetchFlags = false;
-
-    /**
-     * Whether to fetch the message headers.
-     */
-    protected bool $fetchHeaders = false;
-
-    /**
-     * Whether to fetch the message size.
-     */
-    protected bool $fetchSize = false;
-
-    /**
-     * Whether to fetch the message body structure.
-     */
-    protected bool $fetchBodyStructure = false;
-
-    /**
-     * The fetch order.
+     * The items to include in message FETCH requests.
      *
-     * @var 'asc'|'desc'
+     * @var array<string, FetchItemInterface>
      */
-    protected string $fetchOrder = 'desc';
+    protected array $items = [];
 
     /**
-     * Whether to leave messages fetched as unread by default.
+     * The message ordering strategy.
      */
-    protected bool $fetchAsUnread = true;
+    protected UidOrder|ImapSort $ordering;
 
     /**
      * The methods that should be returned from query builder.
      */
-    protected array $passthru = ['toimap', 'compile', 'getwheres', 'isempty'];
+    protected array $passthru = ['toimap', 'getwheres', 'isempty'];
 
     /**
-     * The sort key for server-side sorting (RFC 5256).
+     * Keep the cloned query's filters and ordering independent.
      */
-    protected ?ImapSortKey $sortKey = null;
-
-    /**
-     * The sort direction for server-side sorting.
-     *
-     * @var 'asc'|'desc'
-     */
-    protected string $sortDirection = 'asc';
+    public function __clone(): void
+    {
+        $this->query = clone $this->query;
+        $this->ordering = clone $this->ordering;
+    }
 
     /**
      * Handle dynamic method calls into the query builder.
@@ -97,21 +78,13 @@ trait QueriesMessages
     /**
      * {@inheritDoc}
      */
-    public function leaveUnread(): MessageQueryInterface
+    public function compile(): CompiledSearch
     {
-        $this->fetchAsUnread = true;
+        $query = $this->query->isEmpty()
+            ? (clone $this->query)->all()
+            : $this->query;
 
-        return $this;
-    }
-
-    /**
-     * {@inheritDoc}
-     */
-    public function markAsRead(): MessageQueryInterface
-    {
-        $this->fetchAsUnread = false;
-
-        return $this;
+        return $query->compile();
     }
 
     /**
@@ -167,180 +140,10 @@ trait QueriesMessages
     /**
      * {@inheritDoc}
      */
-    public function isFetchingBody(): bool
+    public function with(FetchItemInterface ...$items): static
     {
-        return $this->fetchBody;
-    }
-
-    /**
-     * {@inheritDoc}
-     */
-    public function isFetchingFlags(): bool
-    {
-        return $this->fetchFlags;
-    }
-
-    /**
-     * {@inheritDoc}
-     */
-    public function isFetchingHeaders(): bool
-    {
-        return $this->fetchHeaders;
-    }
-
-    /**
-     * {@inheritDoc}
-     */
-    public function isFetchingSize(): bool
-    {
-        return $this->fetchSize;
-    }
-
-    /**
-     * {@inheritDoc}
-     */
-    public function isFetchingBodyStructure(): bool
-    {
-        return $this->fetchBodyStructure;
-    }
-
-    /**
-     * {@inheritDoc}
-     */
-    public function withFlags(): MessageQueryInterface
-    {
-        return $this->setFetchFlags(true);
-    }
-
-    /**
-     * {@inheritDoc}
-     */
-    public function withBody(): MessageQueryInterface
-    {
-        return $this->setFetchBody(true);
-    }
-
-    /**
-     * {@inheritDoc}
-     */
-    public function withHeaders(): MessageQueryInterface
-    {
-        return $this->setFetchHeaders(true);
-    }
-
-    /**
-     * {@inheritDoc}
-     */
-    public function withSize(): MessageQueryInterface
-    {
-        return $this->setFetchSize(true);
-    }
-
-    /**
-     * {@inheritDoc}
-     */
-    public function withBodyStructure(): MessageQueryInterface
-    {
-        return $this->setFetchBodyStructure(true);
-    }
-
-    /**
-     * {@inheritDoc}
-     */
-    public function withoutBody(): MessageQueryInterface
-    {
-        return $this->setFetchBody(false);
-    }
-
-    /**
-     * {@inheritDoc}
-     */
-    public function withoutHeaders(): MessageQueryInterface
-    {
-        return $this->setFetchHeaders(false);
-    }
-
-    /**
-     * {@inheritDoc}
-     */
-    public function withoutFlags(): MessageQueryInterface
-    {
-        return $this->setFetchFlags(false);
-    }
-
-    /**
-     * {@inheritDoc}
-     */
-    public function withoutSize(): MessageQueryInterface
-    {
-        return $this->setFetchSize(false);
-    }
-
-    /**
-     * {@inheritDoc}
-     */
-    public function withoutBodyStructure(): MessageQueryInterface
-    {
-        return $this->setFetchBodyStructure(false);
-    }
-
-    /**
-     * Set whether to fetch the flags.
-     */
-    protected function setFetchFlags(bool $fetchFlags): MessageQueryInterface
-    {
-        $this->fetchFlags = $fetchFlags;
-
-        return $this;
-    }
-
-    /**
-     * Set the fetch body flag.
-     */
-    protected function setFetchBody(bool $fetchBody): MessageQueryInterface
-    {
-        $this->fetchBody = $fetchBody;
-
-        return $this;
-    }
-
-    /**
-     * Set whether to fetch the headers.
-     */
-    protected function setFetchHeaders(bool $fetchHeaders): MessageQueryInterface
-    {
-        $this->fetchHeaders = $fetchHeaders;
-
-        return $this;
-    }
-
-    /**
-     * Set whether to fetch the size.
-     */
-    protected function setFetchSize(bool $fetchSize): MessageQueryInterface
-    {
-        $this->fetchSize = $fetchSize;
-
-        return $this;
-    }
-
-    /**
-     * Set whether to fetch the body structure.
-     */
-    protected function setFetchBodyStructure(bool $fetchBodyStructure): MessageQueryInterface
-    {
-        $this->fetchBodyStructure = $fetchBodyStructure;
-
-        return $this;
-    }
-
-    /** {@inheritDoc} */
-    public function setFetchOrder(string $fetchOrder): MessageQueryInterface
-    {
-        $fetchOrder = strtolower($fetchOrder);
-
-        if (in_array($fetchOrder, ['asc', 'desc'])) {
-            $this->fetchOrder = $fetchOrder;
+        foreach ($items as $item) {
+            $this->items[$item->key()] = $item;
         }
 
         return $this;
@@ -349,74 +152,10 @@ trait QueriesMessages
     /**
      * {@inheritDoc}
      */
-    public function getFetchOrder(): string
+    public function without(FetchItemInterface ...$items): static
     {
-        return $this->fetchOrder;
-    }
-
-    /**
-     * {@inheritDoc}
-     */
-    public function setFetchOrderAsc(): MessageQueryInterface
-    {
-        return $this->setFetchOrder('asc');
-    }
-
-    /**
-     * {@inheritDoc}
-     */
-    public function setFetchOrderDesc(): MessageQueryInterface
-    {
-        return $this->setFetchOrder('desc');
-    }
-
-    /**
-     * {@inheritDoc}
-     */
-    public function oldest(): MessageQueryInterface
-    {
-        return $this->setFetchOrder('asc');
-    }
-
-    /**
-     * {@inheritDoc}
-     */
-    public function newest(): MessageQueryInterface
-    {
-        return $this->setFetchOrder('desc');
-    }
-
-    /**
-     * {@inheritDoc}
-     */
-    public function setSortKey(ImapSortKey|string|null $key): MessageQueryInterface
-    {
-        if (is_string($key)) {
-            $key = ImapSortKey::from(strtoupper($key));
-        }
-
-        $this->sortKey = $key;
-
-        return $this;
-    }
-
-    /**
-     * {@inheritDoc}
-     */
-    public function getSortKey(): ?ImapSortKey
-    {
-        return $this->sortKey;
-    }
-
-    /**
-     * {@inheritDoc}
-     */
-    public function setSortDirection(string $direction): MessageQueryInterface
-    {
-        $direction = strtolower($direction);
-
-        if (in_array($direction, ['asc', 'desc'])) {
-            $this->sortDirection = $direction;
+        foreach ($items as $item) {
+            unset($this->items[$item->key()]);
         }
 
         return $this;
@@ -425,25 +164,70 @@ trait QueriesMessages
     /**
      * {@inheritDoc}
      */
-    public function getSortDirection(): string
+    public function only(FetchItemInterface ...$items): static
     {
-        return $this->sortDirection;
+        $this->items = [];
+
+        return $this->with(...$items);
     }
 
     /**
      * {@inheritDoc}
      */
-    public function sortBy(ImapSortKey|string $key, string $direction = 'asc'): MessageQueryInterface
-    {
-        return $this->setSortKey($key)->setSortDirection($direction);
+    public function orderByUid(
+        ImapSortDirection|string $direction = ImapSortDirection::Ascending,
+    ): static {
+        $this->ordering = new UidOrder(
+            ImapSortDirection::from(strtolower(Enum::value($direction))),
+        );
+
+        return $this;
     }
 
     /**
      * {@inheritDoc}
      */
-    public function sortByDesc(ImapSortKey|string $key): MessageQueryInterface
+    public function sortBy(
+        ImapSortKey|string $key,
+        ImapSortDirection|string $direction = ImapSortDirection::Ascending,
+    ): static {
+        $key = ImapSortKey::from(strtoupper(Enum::value($key)));
+
+        $direction = ImapSortDirection::from(strtolower(Enum::value($direction)));
+
+        $criterion = new ImapSortCriterion($key, $direction);
+
+        if ($this->ordering instanceof ImapSort) {
+            $this->ordering->add($criterion);
+        } else {
+            $this->ordering = new ImapSort($criterion);
+        }
+
+        return $this;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function cursor(int $chunkSize = 10): Generator
     {
-        return $this->sortBy($key, 'desc');
+        yield from $this->lazy($chunkSize);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function each(callable $callback, int $chunkSize = 10, int $startChunk = 1): void
+    {
+        $this->chunk(function (MessageCollection $messages) use ($callback): bool {
+            foreach ($messages as $key => $message) {
+                if ($callback($message, $key) === false) {
+                    return false;
+                }
+            }
+
+            return true;
+        }, $chunkSize, $startChunk);
     }
 
     /**
@@ -468,5 +252,33 @@ trait QueriesMessages
     public function sole(): MessageInterface
     {
         return $this->lazy(2)->sole();
+    }
+
+    /**
+     * Yield chunks of UIDs or messages in query order, starting at the given page.
+     *
+     * @template TCollection of Collection
+     *
+     * @param  TCollection  $items
+     * @return Generator<int, TCollection>
+     */
+    protected function chunks(Collection $items, int $chunkSize, int $startChunk = 1): Generator
+    {
+        $chunkSize = max($chunkSize, 1);
+        $totalChunks = (int) ceil($items->count() / $chunkSize);
+
+        for ($page = max($startChunk, 1); $page <= $totalChunks; $page++) {
+            yield $page => $items->forPage($page, $chunkSize);
+        }
+    }
+
+    /**
+     * Assert that the server can return the requested message changes.
+     */
+    protected function assertCanFetchChanges(bool $vanished): void
+    {
+        $this->folder->mailbox()->capabilities()->require(
+            $vanished ? 'QRESYNC' : 'CONDSTORE', enabled: $vanished
+        );
     }
 }

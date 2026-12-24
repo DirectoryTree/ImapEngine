@@ -24,12 +24,15 @@
 |
 */
 
-use DirectoryTree\ImapEngine\Connection\ImapParser;
-use DirectoryTree\ImapEngine\Connection\ImapTokenizer;
-use DirectoryTree\ImapEngine\Connection\Responses\Data\ListData;
-use DirectoryTree\ImapEngine\Connection\Responses\UntaggedResponse;
-use DirectoryTree\ImapEngine\Connection\Streams\FakeStream;
+use DirectoryTree\Imap\Connection\ImapParser;
+use DirectoryTree\Imap\Connection\ImapTokenizer;
+use DirectoryTree\Imap\Connection\Responses\Data\ListData;
+use DirectoryTree\Imap\Connection\Responses\UntaggedResponse;
+use DirectoryTree\Imap\Connection\Streams\FakeStream;
 use DirectoryTree\ImapEngine\Mailbox;
+use Tests\IntegrationTestCase;
+
+uses(IntegrationTestCase::class)->in('Integration');
 
 expect()->extend('toBeOne', function () {
     return $this->toBe(1);
@@ -53,14 +56,21 @@ function stub(string $filename): string
 
 function mailbox(array $config = []): Mailbox
 {
-    return new Mailbox([
+    $host = getenv('MAILBOX_HOST');
+
+    $mailbox = new Mailbox([
+        'validate_cert' => ! in_array($host, ['localhost', '127.0.0.1'], true),
         ...$config,
-        'host' => getenv('MAILBOX_HOST'),
+        'host' => $host,
         'port' => getenv('MAILBOX_PORT'),
         'username' => getenv('MAILBOX_USERNAME'),
         'password' => getenv('MAILBOX_PASSWORD'),
         'encryption' => getenv('MAILBOX_ENCRYPTION'),
     ]);
+
+    test()->mailboxes = [...test()->mailboxes, $mailbox];
+
+    return $mailbox;
 }
 
 function parseBodyStructureResponse(string $response): ListData

@@ -3,16 +3,27 @@
 namespace DirectoryTree\ImapEngine\Testing;
 
 use BackedEnum;
-use DirectoryTree\ImapEngine\BodyStructureCollection;
+use DirectoryTree\Imap\Connection\Responses\Data\ListData;
+use DirectoryTree\Imap\FetchedMessageData;
+use DirectoryTree\Imap\FetchItemInterface;
+use DirectoryTree\ImapEngine\BodyStructure;
 use DirectoryTree\ImapEngine\HasFlags;
 use DirectoryTree\ImapEngine\HasMessageAccessors;
 use DirectoryTree\ImapEngine\HasParsedMessage;
+use DirectoryTree\ImapEngine\MessageData\Attribute;
 use DirectoryTree\ImapEngine\MessageInterface;
-use DirectoryTree\ImapEngine\Support\Str;
+use DirectoryTree\ImapEngine\Support\Enum;
 
 class FakeMessage implements MessageInterface
 {
     use HasFlags, HasMessageAccessors, HasParsedMessage;
+
+    /**
+     * Additional attributes keyed by their FETCH response name.
+     *
+     * @var array<string, mixed>
+     */
+    protected array $attributes = [];
 
     /**
      * Constructor.
@@ -22,8 +33,48 @@ class FakeMessage implements MessageInterface
         protected array $flags = [],
         protected string $contents = '',
         protected ?int $size = null,
-        protected ?BodyStructureCollection $bodyStructure = null,
+        protected ?ListData $bodyStructure = null,
+        protected ?int $modSequence = null,
     ) {}
+
+    /**
+     * Set the value returned for a fetch item.
+     */
+    public function with(FetchItemInterface $item, mixed $value): static
+    {
+        match ($item) {
+            Attribute::Flags => $this->flags = $value,
+            Attribute::Size => $this->size = $value,
+            Attribute::ModSequence => $this->modSequence = $value,
+            Attribute::BodyStructure => $this->bodyStructure = $value,
+            default => $this->attributes[$item->key()] = $value,
+        };
+
+        return $this;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function data(): FetchedMessageData
+    {
+        $attributes = [
+            ...$this->attributes,
+            'UID' => $this->uid(),
+            'FLAGS' => $this->flags(),
+            'RFC822.SIZE' => $this->size(),
+        ];
+
+        if (! is_null($this->modSequence)) {
+            $attributes['MODSEQ'] = [$this->modSequence()];
+        }
+
+        if ($this->bodyStructure) {
+            $attributes['BODYSTRUCTURE'] = $this->bodyStructure;
+        }
+
+        return new FetchedMessageData($attributes);
+    }
 
     /**
      * {@inheritDoc}
@@ -44,6 +95,14 @@ class FakeMessage implements MessageInterface
     /**
      * {@inheritDoc}
      */
+    public function modSequence(): ?int
+    {
+        return $this->modSequence;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
     public function is(MessageInterface $message): bool
     {
         return $message instanceof self
@@ -57,7 +116,7 @@ class FakeMessage implements MessageInterface
      */
     public function flag(BackedEnum|string $flag, string $operation, bool $expunge = false): void
     {
-        $flag = Str::enum($flag);
+        $flag = Enum::value($flag);
 
         if ($operation === '+') {
             $this->flags = array_unique([...$this->flags, $flag]);
@@ -77,9 +136,9 @@ class FakeMessage implements MessageInterface
     /**
      * {@inheritDoc}
      */
-    public function bodyStructure(): ?BodyStructureCollection
+    public function bodyStructure(): ?BodyStructure
     {
-        return $this->bodyStructure;
+        return BodyStructure::fromListData($this->bodyStructure);
     }
 
     /**
@@ -87,13 +146,13 @@ class FakeMessage implements MessageInterface
      */
     public function hasBodyStructure(): bool
     {
-        return (bool) $this->bodyStructure;
+        return (bool) $this->bodyStructure?->first();
     }
 
     /**
      * {@inheritDoc}
      */
-    public function bodyPart(string $partNumber, bool $peek = true): ?string
+    public function bodyPart(string $partNumber, bool $peek = true, int $offset = 0, ?int $length = null): ?string
     {
         return null;
     }

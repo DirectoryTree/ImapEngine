@@ -2,14 +2,22 @@
 
 namespace DirectoryTree\ImapEngine;
 
-use DirectoryTree\ImapEngine\Connection\ConnectionInterface;
-use DirectoryTree\ImapEngine\Connection\ImapConnection;
-use DirectoryTree\ImapEngine\Connection\Loggers\EchoLogger;
-use DirectoryTree\ImapEngine\Connection\Loggers\FileLogger;
-use DirectoryTree\ImapEngine\Connection\Streams\ImapStream;
-use DirectoryTree\ImapEngine\Connection\Tokens\Token;
-use DirectoryTree\ImapEngine\Enums\ImapAuthMechanism;
+use DirectoryTree\Imap\Authentication;
+use DirectoryTree\Imap\Capabilities;
+use DirectoryTree\Imap\Collections\ResponseCollection;
+use DirectoryTree\Imap\Connection\ConnectionInterface;
+use DirectoryTree\Imap\Connection\ImapConnection;
+use DirectoryTree\Imap\Connection\Loggers\EchoLogger;
+use DirectoryTree\Imap\Connection\Loggers\FileLogger;
+use DirectoryTree\Imap\Connection\Streams\ImapStream;
+use DirectoryTree\Imap\Exceptions\ImapCapabilityException;
+use DirectoryTree\Imap\Selection\OptionInterface;
+use DirectoryTree\Imap\Selection\RequiresEnablementInterface;
+use DirectoryTree\Imap\SelectionResult;
+use DirectoryTree\ImapEngine\Support\FolderPath;
 use Exception;
+use InvalidArgumentException;
+use SensitiveParameter;
 use Throwable;
 
 class Mailbox implements MailboxInterface
@@ -28,7 +36,7 @@ class Mailbox implements MailboxInterface
         'password' => '',
         'encryption' => 'ssl',
         'validate_cert' => true,
-        'authentication' => 'plain',
+        'authentication' => 'login',
         'tls' => [],
         'proxy' => [
             'socket' => null,
@@ -39,16 +47,14 @@ class Mailbox implements MailboxInterface
     ];
 
     /**
-     * The cached mailbox capabilities.
-     *
-     * @see https://datatracker.ietf.org/doc/html/rfc9051#section-6.1.1
+     * The result from the currently selected folder.
      */
-    protected ?array $capabilities = null;
+    protected ?SelectionResult $selection = null;
 
     /**
-     * The currently selected folder.
+     * The currently selected or examined folder.
      */
-    protected ?FolderInterface $selected = null;
+    protected ?FolderInterface $folder = null;
 
     /**
      * The mailbox connection.
@@ -68,9 +74,17 @@ class Mailbox implements MailboxInterface
      */
     public function __clone(): void
     {
+        $this->reset();
+    }
+
+    /**
+     * Reset the connection state.
+     */
+    protected function reset(): void
+    {
+        $this->folder = null;
+        $this->selection = null;
         $this->connection = null;
-        $this->capabilities = null;
-        $this->selected = null;
     }
 
     /**
@@ -102,10 +116,6 @@ class Mailbox implements MailboxInterface
      */
     public function config(?string $key = null, mixed $default = null): mixed
     {
-        if (is_null($key)) {
-            return $this->config;
-        }
-
         return data_get($this->config, $key, $default);
     }
 
@@ -114,7 +124,7 @@ class Mailbox implements MailboxInterface
      */
     public function connection(): ConnectionInterface
     {
-        if (! $this->connection) {
+        if (! $this->connected()) {
             $this->connect();
         }
 
@@ -132,9 +142,13 @@ class Mailbox implements MailboxInterface
     /**
      * {@inheritDoc}
      */
-    public function reconnect(): void
+    public function reconnect(#[SensitiveParameter] ?string $password = null): void
     {
         $this->disconnect();
+
+        if (! is_null($password)) {
+            $this->config['password'] = $password;
+        }
 
         $this->connect();
     }
@@ -148,6 +162,8 @@ class Mailbox implements MailboxInterface
             return;
         }
 
+        $this->reset();
+
         $debug = $this->config('debug');
 
         $this->connection = $connection ?? new ImapConnection(new ImapStream, match (true) {
@@ -158,7 +174,7 @@ class Mailbox implements MailboxInterface
         });
 
         try {
-            $this->connection->connect($this->config('host'), $this->config('port'), [
+            $greeting = $this->connection->connect($this->config('host'), $this->config('port'), [
                 'tls' => $this->config('tls'),
                 'proxy' => $this->config('proxy'),
                 'debug' => $this->config('debug'),
@@ -167,10 +183,12 @@ class Mailbox implements MailboxInterface
                 'validate_cert' => $this->config('validate_cert'),
             ]);
 
-            $this->authenticate();
+            if ($greeting->isOk()) {
+                $this->authenticate();
+            }
         } catch (Throwable $e) {
             $this->connection->disconnect();
-            $this->connection = null;
+            $this->reset();
 
             throw $e;
         }
@@ -185,9 +203,18 @@ class Mailbox implements MailboxInterface
         $password = $this->config('password');
 
         match ($this->config('authentication')) {
-            'external' => $this->connection->authenticate($username, mechanism: ImapAuthMechanism::External),
-            'oauth' => $this->connection->authenticate($username, $password),
-            default => $this->connection->login($username, $password),
+            'login' => $this->connection->login($username, $password),
+            'external' => (new Authentication(
+                $this->connection,
+                new Authentication\External($username),
+            ))->authenticate(),
+            'xoauth2' => (new Authentication(
+                $this->connection,
+                new Authentication\XOAuth2($username, $password),
+            ))->authenticate(),
+            default => throw new InvalidArgumentException(
+                'Unsupported authentication mechanism.'
+            ),
         };
     }
 
@@ -202,7 +229,7 @@ class Mailbox implements MailboxInterface
         } catch (Exception) {
             // Do nothing.
         } finally {
-            $this->connection = null;
+            $this->reset();
         }
     }
 
@@ -213,7 +240,7 @@ class Mailbox implements MailboxInterface
     {
         // "INBOX" is a special name reserved for the user's primary mailbox.
         // See: https://datatracker.ietf.org/doc/html/rfc9051#section-5.1
-        return $this->folders()->find('INBOX');
+        return Folder::lazy($this, 'INBOX');
     }
 
     /**
@@ -221,33 +248,74 @@ class Mailbox implements MailboxInterface
      */
     public function folders(): FolderRepositoryInterface
     {
-        // Ensure the connection is established.
-        $this->connection();
-
         return new FolderRepository($this);
     }
 
     /**
      * {@inheritDoc}
      */
-    public function capabilities(): array
+    public function capabilities(): Capabilities
     {
-        return $this->capabilities ??= array_map(
-            fn (Token $token) => $token->value,
-            $this->connection()->capability()->tokensAfter(2)
-        );
+        return $this->connection()->capabilities();
     }
 
     /**
      * {@inheritDoc}
      */
-    public function select(FolderInterface $folder, bool $force = false): void
+    public function enable(string ...$capabilities): ResponseCollection
     {
-        if (! $this->selected($folder) || $force) {
-            $this->connection()->select($folder->path());
+        $requested = $this->capabilities()->toEnable(...$capabilities);
+
+        if (empty($requested)) {
+            return new ResponseCollection;
         }
 
-        $this->selected = $folder;
+        if ($this->folder) {
+            throw new ImapCapabilityException(
+                'Unable to enable capabilities while a folder is selected or examined. Reconnect before enabling them.'
+            );
+        }
+
+        return $this->connection()->enable(...$requested);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function select(FolderInterface $folder, bool $force = false, OptionInterface ...$options): SelectionResult
+    {
+        $this->prepareSelectionOptions($options);
+
+        if (! $this->selected($folder) || $force || $options) {
+            $this->folder = null;
+            $this->selection = null;
+
+            $selection = $this->connection()->select(FolderPath::encode($this, $folder->path()), ...$options);
+
+            $this->folder = $folder;
+            $this->selection = $selection;
+        }
+
+        return $this->selection;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function examine(FolderInterface $folder, OptionInterface ...$options): SelectionResult
+    {
+        $this->prepareSelectionOptions($options);
+
+        // EXAMINE replaces the server selection with a read-only one, even
+        // for the same folder. The next query must select it again.
+        $this->folder = null;
+        $this->selection = null;
+
+        $selection = $this->connection()->examine(FolderPath::encode($this, $folder->path()), ...$options);
+
+        $this->folder = $folder;
+
+        return $selection;
     }
 
     /**
@@ -255,6 +323,22 @@ class Mailbox implements MailboxInterface
      */
     public function selected(FolderInterface $folder): bool
     {
-        return $this->selected?->is($folder) ?? false;
+        return $this->selection && $this->connected() && $this->folder?->is($folder);
+    }
+
+    /**
+     * Validate and enable extensions required by selection options.
+     *
+     * @param  OptionInterface[]  $options
+     */
+    protected function prepareSelectionOptions(array $options): void
+    {
+        foreach ($options as $option) {
+            $this->capabilities()->require($option->capability());
+
+            if ($option instanceof RequiresEnablementInterface) {
+                $this->enable($option->capability());
+            }
+        }
     }
 }
