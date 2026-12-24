@@ -6,7 +6,7 @@ use BackedEnum;
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
 use DateTimeInterface;
-use DirectoryTree\Imap\Connection\ImapCommand;
+use DirectoryTree\Imap\Connection\ImapCommandPart;
 use DirectoryTree\Imap\Support\Assert;
 use DirectoryTree\Imap\Support\SequenceSet;
 use DirectoryTree\ImapEngine\Connection\Wheres\BasicWhere;
@@ -389,11 +389,10 @@ class ImapQueryBuilder
      */
     public function toImap(): string
     {
-        $compiled = $this->compile();
-
-        return $compiled->parts
-            ? ltrim((string) new ImapCommand('', '', $compiled->criteria()), ' ')
-            : '';
+        return implode('', array_map(
+            fn (string|array $part) => is_array($part) ? implode("\r\n", $part) : new ImapCommandPart($part),
+            $this->compile()->parts
+        ));
     }
 
     /**

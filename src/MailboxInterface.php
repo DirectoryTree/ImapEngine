@@ -6,7 +6,7 @@ use DirectoryTree\Imap\Capabilities;
 use DirectoryTree\Imap\Collections\ResponseCollection;
 use DirectoryTree\Imap\Connection\ConnectionInterface;
 use DirectoryTree\Imap\Selection\OptionInterface;
-use DirectoryTree\Imap\Selection\Result;
+use DirectoryTree\Imap\SelectionResult;
 use SensitiveParameter;
 
 interface MailboxInterface
@@ -74,12 +74,12 @@ interface MailboxInterface
     /**
      * Select the given folder.
      */
-    public function select(FolderInterface $folder, bool $force = false, OptionInterface ...$options): Result;
+    public function select(FolderInterface $folder, bool $force = false, OptionInterface ...$options): SelectionResult;
 
     /**
      * Examine the given folder, invalidating the cached writable selection.
      */
-    public function examine(FolderInterface $folder, OptionInterface ...$options): Result;
+    public function examine(FolderInterface $folder, OptionInterface ...$options): SelectionResult;
 
     /**
      * Determine if the given folder is selected.

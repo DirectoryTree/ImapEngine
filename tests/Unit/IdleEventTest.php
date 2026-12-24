@@ -6,7 +6,7 @@ use DirectoryTree\Imap\Connection\Responses\UntaggedResponse;
 use DirectoryTree\Imap\Connection\Streams\FakeStream;
 use DirectoryTree\Imap\Connection\Tokens\Atom;
 use DirectoryTree\Imap\Connection\Tokens\Number;
-use DirectoryTree\Imap\Selection\Result;
+use DirectoryTree\Imap\SelectionResult;
 use DirectoryTree\ImapEngine\Collections\MessageCollection;
 use DirectoryTree\ImapEngine\Folder;
 use DirectoryTree\ImapEngine\Idle\Events\EventInterface;
@@ -68,7 +68,7 @@ test('idle events preserve counts sequence numbers and synchronization changes',
 });
 
 test('selection events expose the reconciliation metadata', function () {
-    $event = new FolderSelected('INBOX', $selection = new Result(uidValidity: 777, uidNext: 43));
+    $event = new FolderSelected('INBOX', $selection = new SelectionResult(uidValidity: 777, uidNext: 43));
 
     expect($event->type())->toBe('SELECT');
     expect($event->selection())->toBe($selection);
@@ -170,8 +170,8 @@ test('fake folder event callbacks can query messages explicitly', function () {
 
 test('fake folders deliver supplied events and stop when requested', function () {
     $folder = (new FakeFolder('INBOX'))->setIdleEvents([
-        $first = new FolderSelected('INBOX', new Result(uidNext: 2)),
-        new FolderSelected('INBOX', new Result(uidNext: 3)),
+        $first = new FolderSelected('INBOX', new SelectionResult(uidNext: 2)),
+        new FolderSelected('INBOX', new SelectionResult(uidNext: 3)),
     ]);
     $received = [];
 

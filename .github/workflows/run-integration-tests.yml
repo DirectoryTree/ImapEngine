@@ -18,7 +18,7 @@ jobs:
             MAILBOX_SERVER: ${{ matrix.server }}
             MAILBOX_USERNAME: user@localhost.com
             MAILBOX_PASSWORD: password
-            MAILBOX_ENCRYPTION: ""
+            MAILBOX_ENCRYPTION: tls
 
         strategy:
             fail-fast: false
@@ -27,13 +27,13 @@ jobs:
                 php: [ 8.5, 8.4, 8.3, 8.2 ]
                 dependency-version: [ prefer-stable ]
                 server: [ greenmail ]
-                port: [ 3143 ]
+                port: [ 3993 ]
                 include:
                     - os: ubuntu-latest
                       php: 8.4
                       dependency-version: prefer-stable
                       server: dovecot
-                      port: 4143
+                      port: 4993
 
         name: ${{ matrix.server }} - P${{ matrix.php }} - ${{ matrix.dependency-version }}
 

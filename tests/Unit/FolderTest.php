@@ -27,7 +27,7 @@ test('manually constructed folders use their default metadata without connecting
 
 test('lazy folders encode their UTF-8 path only when loading metadata', function (): void {
     $connection = ImapConnection::fake([
-        '* OK Welcome', 'TAG1 OK LOGIN completed',
+        '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK LOGIN completed',
         '* CAPABILITY IMAP4rev1', 'TAG2 OK CAPABILITY completed',
         '* LIST (\\HasNoChildren) "." "Archive.&AMk-quipe &- RH"', 'TAG3 OK LIST completed',
     ]);
@@ -47,7 +47,7 @@ test('lazy folders encode their UTF-8 path only when loading metadata', function
 
 test('lazy UTF-8 folders preserve names that look like modified UTF-7', function (): void {
     $connection = ImapConnection::fake([
-        '* OK Welcome', 'TAG1 OK Logged in',
+        '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK Logged in',
         '* CAPABILITY IMAP4rev1 ENABLE UTF8=ACCEPT', 'TAG2 OK CAPABILITY completed',
         '* ENABLED UTF8=ACCEPT', 'TAG3 OK ENABLE completed',
         '* LIST (\\HasNoChildren) "." "Archive.&AMk- &-"', 'TAG4 OK LIST completed',
@@ -65,7 +65,7 @@ test('lazy UTF-8 folders preserve names that look like modified UTF-7', function
 
 test('lazy folders retry failed lookups and cache empty attributes', function (): void {
     $connection = ImapConnection::fake([
-        '* OK Welcome', 'TAG1 OK LOGIN completed',
+        '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK LOGIN completed',
         'TAG2 NO LIST failed',
         '* LIST () "." "INBOX"', 'TAG3 OK LIST completed',
     ]);
@@ -85,7 +85,7 @@ test('lazy folders retry failed lookups and cache empty attributes', function ()
 
 test('serialized folders retain loaded metadata without reconnecting', function (): void {
     $connection = ImapConnection::fake([
-        '* OK Welcome', 'TAG1 OK LOGIN completed',
+        '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK LOGIN completed',
         '* LIST (\\HasChildren) "." "INBOX"', 'TAG2 OK LIST completed',
     ]);
     $inbox = (new ScriptedMailbox($connection))->inbox();
@@ -102,11 +102,11 @@ test('serialized folders retain loaded metadata without reconnecting', function 
 
 test('cloned lazy folders load metadata independently', function (): void {
     $dedicated = ImapConnection::fake([
-        '* OK Welcome', 'TAG1 OK LOGIN completed',
+        '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK LOGIN completed',
         '* LIST () "." "Archive.Sent"', 'TAG2 OK LIST completed',
     ]);
     $original = ImapConnection::fake([
-        '* OK Welcome', 'TAG1 OK LOGIN completed',
+        '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK LOGIN completed',
         '* LIST (\\HasNoChildren) "." "Archive.Sent"', 'TAG2 OK LIST completed',
     ]);
     $folder = Folder::lazy(new ScriptedMailbox($dedicated, $original), 'Archive.Sent');
@@ -124,11 +124,11 @@ test('cloned lazy folders load metadata independently', function (): void {
 
 test('cloning a folder opens an independent connection only when needed', function () {
     $original = ImapConnection::fake([
-        '* OK Welcome', 'TAG1 OK LOGIN completed',
+        '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK LOGIN completed',
         'TAG2 OK SELECT completed',
     ]);
     $dedicated = ImapConnection::fake([
-        '* OK Welcome', 'TAG1 OK LOGIN completed',
+        '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK LOGIN completed',
         'TAG2 OK SELECT completed',
         '* BYE Logging out', 'TAG3 OK LOGOUT completed',
     ]);
@@ -154,7 +154,7 @@ test('cloning a folder opens an independent connection only when needed', functi
 test('folder idle retrieves arrivals while events only delivers notifications', function (bool $retrieve) {
     $application = new FakeStream;
     $application->feed([
-        '* OK Welcome', 'TAG1 OK LOGIN completed',
+        '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK LOGIN completed',
         '* CAPABILITY IMAP4rev1', 'TAG2 OK CAPABILITY completed',
         '* OK [UIDVALIDITY 1]', '* OK [UIDNEXT 10]', 'TAG3 OK SELECT completed',
         'TAG4 OK NOOP completed',
@@ -164,7 +164,7 @@ test('folder idle retrieves arrivals while events only delivers notifications', 
     ]);
     $watching = new FakeStream;
     $watching->feed([
-        '* OK Welcome', 'TAG1 OK LOGIN completed',
+        '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK LOGIN completed',
         '* CAPABILITY IMAP4rev1 IDLE', 'TAG2 OK CAPABILITY completed',
         '* 1 EXISTS', '* OK [UIDVALIDITY 1]', '* OK [UIDNEXT 7]', 'TAG3 OK SELECT completed',
         '+ idling', '* 3 EXISTS',
@@ -220,7 +220,7 @@ test('folder idle retrieves arrivals while events only delivers notifications', 
 test('folder idle preserves or replaces the arrival cursor after reconnecting', function (int $validity, int $uidNext, int $expectedUid) {
     $application = new FakeStream;
     $application->feed([
-        '* OK Welcome', 'TAG1 OK LOGIN completed',
+        '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK LOGIN completed',
         "* OK [UIDVALIDITY {$validity}]", 'TAG2 OK SELECT completed',
         'TAG3 OK NOOP completed',
         "* SEARCH {$expectedUid}", 'TAG4 OK SEARCH completed',
@@ -229,14 +229,14 @@ test('folder idle preserves or replaces the arrival cursor after reconnecting', 
     ]);
     $watching = new FakeStream;
     $watching->feed([
-        '* OK Welcome', 'TAG1 OK LOGIN completed',
+        '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK LOGIN completed',
         '* CAPABILITY IMAP4rev1 IDLE', 'TAG2 OK CAPABILITY completed',
         '* 1 EXISTS', '* OK [UIDVALIDITY 1]', '* OK [UIDNEXT 7]', 'TAG3 OK SELECT completed',
         '+ idling', '* BYE Restarting',
     ]);
     $reconnected = new FakeStream;
     $reconnected->feed([
-        '* OK Welcome', 'TAG1 OK LOGIN completed',
+        '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK LOGIN completed',
         '* CAPABILITY IMAP4rev1 IDLE', 'TAG2 OK CAPABILITY completed',
         '* 2 EXISTS', "* OK [UIDVALIDITY {$validity}]", "* OK [UIDNEXT {$uidNext}]", 'TAG3 OK SELECT completed',
         '+ idling', '* 3 EXISTS',
@@ -270,7 +270,7 @@ test('folder idle preserves or replaces the arrival cursor after reconnecting', 
 
 test('polling delivers messages without connecting the application mailbox', function () {
     $polling = ImapConnection::fake([
-        '* OK Welcome', 'TAG1 OK LOGIN completed',
+        '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK LOGIN completed',
         '* OK [UIDNEXT 2]', 'TAG2 OK SELECT completed',
         '* OK [UIDNEXT 3]', 'TAG3 OK SELECT completed',
         'TAG4 OK NOOP completed',
@@ -294,10 +294,10 @@ test('polling delivers messages without connecting the application mailbox', fun
 
 test('folder polling propagates callback exceptions', function (string $exceptionClass) {
     $application = new FakeStream;
-    $application->feed(['* OK Welcome', 'TAG1 OK LOGIN completed']);
+    $application->feed(['* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK LOGIN completed']);
     $polling = new FakeStream;
     $polling->feed([
-        '* OK Welcome', 'TAG1 OK LOGIN completed',
+        '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK LOGIN completed',
         '* OK [UIDNEXT 2]', 'TAG2 OK SELECT completed',
         '* OK [UIDNEXT 3]', 'TAG3 OK SELECT completed',
         'TAG4 OK NOOP completed',
@@ -326,7 +326,7 @@ test('folder polling propagates callback exceptions', function (string $exceptio
 test('it examines a folder using the typed selection result', function () {
     $mailbox = Mailbox::make();
     $mailbox->connect(ImapConnection::fake([
-        '* OK Welcome to IMAP',
+        '* OK [CAPABILITY IMAP4rev1] Welcome to IMAP',
         'TAG1 OK Logged in',
         '* 3 EXISTS',
         '* OK [UIDVALIDITY 777] UIDs valid',
@@ -339,13 +339,13 @@ test('it examines a folder using the typed selection result', function () {
     expect($result->uidValidity())->toBe(777);
     expect($result->responses()->untagged()->toArray())->toBe([
         ['*', '3', 'EXISTS'],
-        ['*', 'OK', ['UIDVALIDITY', '777'], 'UIDs', 'valid'],
+        ['*', 'OK', ['UIDVALIDITY', '777'], 'UIDs valid'],
     ]);
 });
 
 test('examining a folder excludes updates from the previous folder', function () {
     $connection = ImapConnection::fake([
-        '* OK Welcome', 'TAG1 OK Logged in',
+        '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK Logged in',
         'TAG2 OK SELECT completed',
         '* 4 EXISTS',
         '* OK [closed] Previous folder closed',
@@ -384,7 +384,7 @@ test('it returns quota data for the mailbox', function () {
     ]);
 
     $mailbox->connect(ImapConnection::fake([
-        '* OK Welcome to IMAP',
+        '* OK [CAPABILITY IMAP4rev1] Welcome to IMAP',
         'TAG1 OK Logged in',
         '* CAPABILITY IMAP4rev1 LITERAL+ UIDPLUS SORT IDLE MOVE QUOTA',
         'TAG2 OK CAPABILITY completed',
@@ -416,7 +416,7 @@ test('it returns quota data for the mailbox when there are no quotas', function 
     ]);
 
     $mailbox->connect(ImapConnection::fake([
-        '* OK Welcome to IMAP',
+        '* OK [CAPABILITY IMAP4rev1] Welcome to IMAP',
         'TAG1 OK Logged in',
         '* CAPABILITY IMAP4rev1 LITERAL+ UIDPLUS SORT IDLE MOVE QUOTA',
         'TAG2 OK CAPABILITY completed',
@@ -433,7 +433,7 @@ test('it returns quota data for the mailbox when there are multiple resources', 
     ]);
 
     $mailbox->connect(ImapConnection::fake([
-        '* OK Welcome to IMAP',
+        '* OK [CAPABILITY IMAP4rev1] Welcome to IMAP',
         'TAG1 OK Logged in',
         '* CAPABILITY IMAP4rev1 LITERAL+ UIDPLUS SORT IDLE MOVE QUOTA',
         'TAG2 OK CAPABILITY completed',
@@ -477,7 +477,7 @@ test('it returns quota data for the mailbox when there are multiple resources in
     ]);
 
     $mailbox->connect(ImapConnection::fake([
-        '* OK Welcome to IMAP',
+        '* OK [CAPABILITY IMAP4rev1] Welcome to IMAP',
         'TAG1 OK Logged in',
         '* CAPABILITY IMAP4rev1 LITERAL+ UIDPLUS SORT IDLE MOVE QUOTA',
         'TAG2 OK CAPABILITY completed',
@@ -519,7 +519,7 @@ test('it throws an imap capability exception when inspecting quotas when the ima
     ]);
 
     $mailbox->connect(ImapConnection::fake([
-        '* OK Welcome to IMAP',
+        '* OK [CAPABILITY IMAP4rev1] Welcome to IMAP',
         'TAG1 OK Logged in',
         '* CAPABILITY IMAP4rev1 LITERAL+ UIDPLUS SORT IDLE MOVE',
         'TAG2 OK CAPABILITY completed',
@@ -531,7 +531,7 @@ test('it throws an imap capability exception when inspecting quotas when the ima
 test('examining a folder invalidates the previous writable selection', function (string $path) {
     $stream = new FakeStream;
     $stream->feed([
-        '* OK Ready',
+        '* OK [CAPABILITY IMAP4rev1] Ready',
         'TAG1 OK Logged in',
         '* OK [UIDVALIDITY 100] Valid',
         'TAG2 OK [READ-WRITE] SELECT completed',
@@ -564,7 +564,7 @@ test('examining a folder invalidates the previous writable selection', function 
 test('failed examination still invalidates the previous selection', function () {
     $stream = new FakeStream;
     $stream->feed([
-        '* OK Ready',
+        '* OK [CAPABILITY IMAP4rev1] Ready',
         'TAG1 OK Logged in',
         'TAG2 OK SELECT completed',
         'TAG3 NO Mailbox unavailable',
@@ -587,7 +587,7 @@ test('failed examination still invalidates the previous selection', function () 
 
 test('the folder connection selects its folder only when needed', function () {
     $connection = ImapConnection::fake([
-        '* OK Welcome', 'TAG1 OK LOGIN completed',
+        '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK LOGIN completed',
         'TAG2 OK SELECT completed', 'TAG3 OK SELECT completed',
     ]);
     $mailbox = new Mailbox;
@@ -606,7 +606,7 @@ test('the folder connection selects its folder only when needed', function () {
 
 test('expunge selects its own folder before removing messages', function (?int $uid) {
     $connection = ImapConnection::fake([
-        '* OK Welcome', 'TAG1 OK LOGIN completed',
+        '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK LOGIN completed',
         'TAG2 OK SELECT completed', 'TAG3 OK SELECT completed',
         '* 2 EXPUNGE', 'TAG4 OK EXPUNGE completed',
     ]);
@@ -622,7 +622,7 @@ test('expunge selects its own folder before removing messages', function (?int $
 
 test('expunge returns only expunged sequence numbers from mixed server responses', function (?int $uid) {
     $connection = ImapConnection::fake([
-        '* OK Welcome', 'TAG1 OK LOGIN completed', 'TAG2 OK SELECT completed',
+        '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK LOGIN completed', 'TAG2 OK SELECT completed',
         '* 12 EXISTS', '* 4 FETCH (UID 42 FLAGS ())', '* VANISHED 9:10',
         '* OK EXPUNGE completed', '* 3 Expunge', '* 5 EXPUNGE',
         'TAG3 OK EXPUNGE completed',
@@ -636,7 +636,7 @@ test('expunge returns only expunged sequence numbers from mixed server responses
 
 test('qresync expunge preserves vanished uids and raw updates', function (?int $uid) {
     $connection = ImapConnection::fake([
-        '* OK Welcome', 'TAG1 OK LOGIN completed',
+        '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK LOGIN completed',
         '* CAPABILITY IMAP4rev1 ENABLE QRESYNC', 'TAG2 OK CAPABILITY completed',
         '* ENABLED QRESYNC', 'TAG3 OK ENABLE completed',
         'TAG4 OK SELECT completed',
@@ -657,7 +657,7 @@ test('qresync expunge preserves vanished uids and raw updates', function (?int $
 
 test('expunge preserves repeated sequence positions', function () {
     $connection = ImapConnection::fake([
-        '* OK Welcome', 'TAG1 OK LOGIN completed', 'TAG2 OK SELECT completed',
+        '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK LOGIN completed', 'TAG2 OK SELECT completed',
         '* 3 EXPUNGE', '* 3 EXPUNGE', 'TAG3 OK EXPUNGE completed',
     ]);
     $mailbox = new Mailbox;

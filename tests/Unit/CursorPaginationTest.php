@@ -21,7 +21,7 @@ it('resumes from selected UIDs despite deleted messages and later arrivals', fun
     $stream = new FakeStream;
     $stream->open();
     $stream->feed([
-        '* OK Welcome to IMAP',
+        '* OK [CAPABILITY IMAP4rev1] Welcome to IMAP',
         'TAG1 OK Logged in',
         '* STATUS "INBOX" (UIDNEXT 26 UIDVALIDITY 42)',
         'TAG2 OK STATUS completed',
@@ -67,7 +67,7 @@ it('respects filters and content options without modifying the original query', 
     $stream = new FakeStream;
     $stream->open();
     $stream->feed([
-        '* OK Welcome to IMAP',
+        '* OK [CAPABILITY IMAP4rev1] Welcome to IMAP',
         'TAG1 OK Logged in',
         '* STATUS "INBOX" (UIDNEXT 4 UIDVALIDITY 42)',
         'TAG2 OK STATUS completed',
@@ -117,7 +117,7 @@ it('paginates identifiers without issuing a content fetch', function () {
     $stream = new FakeStream;
     $stream->open();
     $stream->feed([
-        '* OK Welcome to IMAP',
+        '* OK [CAPABILITY IMAP4rev1] Welcome to IMAP',
         'TAG1 OK Logged in',
         '* STATUS "INBOX" (UIDNEXT 11 UIDVALIDITY 42)',
         'TAG2 OK STATUS completed',
@@ -140,7 +140,7 @@ it('rejects a cursor when the folder identity or direction changes', function (C
     $stream = new FakeStream;
     $stream->open();
     $stream->feed([
-        '* OK Welcome to IMAP',
+        '* OK [CAPABILITY IMAP4rev1] Welcome to IMAP',
         'TAG1 OK Logged in',
         '* STATUS "INBOX" (UIDNEXT 11 UIDVALIDITY 42)',
         'TAG2 OK STATUS completed',
@@ -164,7 +164,7 @@ it('rejects a saved cursor from a different mailbox with matching folder and UID
     $firstStream = new FakeStream;
     $firstStream->open();
     $firstStream->feed([
-        '* OK Welcome to IMAP',
+        '* OK [CAPABILITY IMAP4rev1] Welcome to IMAP',
         'TAG1 OK Logged in',
         '* STATUS "INBOX" (UIDNEXT 11 UIDVALIDITY 42)',
         'TAG2 OK STATUS completed',
@@ -181,7 +181,7 @@ it('rejects a saved cursor from a different mailbox with matching folder and UID
     $secondStream = new FakeStream;
     $secondStream->open();
     $secondStream->feed([
-        '* OK Welcome to IMAP',
+        '* OK [CAPABILITY IMAP4rev1] Welcome to IMAP',
         'TAG1 OK Logged in',
         '* STATUS "INBOX" (UIDNEXT 11 UIDVALIDITY 42)',
         'TAG2 OK STATUS completed',
@@ -203,7 +203,7 @@ it('returns a completed page when no messages match', function () {
     $stream = new FakeStream;
     $stream->open();
     $stream->feed([
-        '* OK Welcome to IMAP',
+        '* OK [CAPABILITY IMAP4rev1] Welcome to IMAP',
         'TAG1 OK Logged in',
         '* STATUS "INBOX" (UIDNEXT 100 UIDVALIDITY 42)',
         'TAG2 OK STATUS completed',
@@ -226,7 +226,7 @@ it('does not search an empty UID range', function (string $order) {
     $stream = new FakeStream;
     $stream->open();
     $stream->feed([
-        '* OK Welcome to IMAP',
+        '* OK [CAPABILITY IMAP4rev1] Welcome to IMAP',
         'TAG1 OK Logged in',
         '* STATUS "INBOX" (UIDNEXT 1 UIDVALIDITY 42)',
         'TAG2 OK STATUS completed',

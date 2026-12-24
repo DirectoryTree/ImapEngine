@@ -3,16 +3,17 @@
 namespace DirectoryTree\ImapEngine\Idle\Events;
 
 use DirectoryTree\Imap\Collections\ResponseCollection;
+use DirectoryTree\Imap\Enums\ImapResponseType;
 use DirectoryTree\Imap\FetchResult;
 
 class MessageFetched extends ResponseEvent
 {
     /**
-     * Get the message sequence number. This is not a UID.
+     * Get the message sequence number, or null for UIDFETCH responses.
      */
-    public function sequenceNumber(): int
+    public function sequenceNumber(): ?int
     {
-        return $this->response->number();
+        return $this->response->is(ImapResponseType::Fetch) ? $this->response->number() : null;
     }
 
     /**

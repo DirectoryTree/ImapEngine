@@ -3,19 +3,20 @@
 namespace DirectoryTree\ImapEngine\Testing;
 
 use DirectoryTree\Imap\Capabilities;
-use DirectoryTree\Imap\Capability;
 use DirectoryTree\Imap\Collections\ResponseCollection;
 use DirectoryTree\Imap\Connection\ConnectionInterface;
 use DirectoryTree\Imap\Exceptions\Exception;
 use DirectoryTree\Imap\Exceptions\ImapCapabilityException;
 use DirectoryTree\Imap\Selection\OptionInterface;
 use DirectoryTree\Imap\Selection\RequiresEnablementInterface;
-use DirectoryTree\Imap\Selection\Result;
+use DirectoryTree\Imap\SelectionResult;
+use DirectoryTree\Imap\UsesSequenceNumbersInterface;
 use DirectoryTree\ImapEngine\Collections\FolderCollection;
 use DirectoryTree\ImapEngine\FolderInterface;
 use DirectoryTree\ImapEngine\FolderRepositoryInterface;
 use DirectoryTree\ImapEngine\HasMailboxFingerprint;
 use DirectoryTree\ImapEngine\MailboxInterface;
+use InvalidArgumentException;
 use SensitiveParameter;
 
 class FakeMailbox implements MailboxInterface
@@ -66,12 +67,7 @@ class FakeMailbox implements MailboxInterface
         $this->selected = null;
         $this->examined = null;
 
-        $this->capabilities = Capabilities::from(
-            ...array_map(
-                fn (string $capability) => Capability::make($capability),
-                $this->capabilities->all()
-            )
-        );
+        $this->capabilities = Capabilities::from(...$this->capabilities->advertised());
     }
 
     /**
@@ -85,9 +81,7 @@ class FakeMailbox implements MailboxInterface
         return new static(
             $config,
             new FolderCollection($folders),
-            Capabilities::from(
-                ...array_map(fn (string $capability) => Capability::make($capability), $capabilities)
-            ),
+            Capabilities::from(...$capabilities),
         );
     }
 
@@ -185,13 +179,7 @@ class FakeMailbox implements MailboxInterface
             );
         }
 
-        $items = $current->items();
-
-        foreach ($requested as $capability) {
-            $items[$capability] = Capability::make($capability, enabled: true);
-        }
-
-        $this->capabilities = Capabilities::from(...array_values($items));
+        $this->capabilities = $current->withEnabled(...$requested);
 
         return new ResponseCollection;
     }
@@ -199,14 +187,14 @@ class FakeMailbox implements MailboxInterface
     /**
      * {@inheritDoc}
      */
-    public function select(FolderInterface $folder, bool $force = false, OptionInterface ...$options): Result
+    public function select(FolderInterface $folder, bool $force = false, OptionInterface ...$options): SelectionResult
     {
         $this->prepareSelectionOptions($options);
 
         $this->examined = null;
         $this->selected = $folder;
 
-        return new Result;
+        return new SelectionResult;
     }
 
     /**
@@ -222,20 +210,26 @@ class FakeMailbox implements MailboxInterface
             if ($option instanceof RequiresEnablementInterface) {
                 $this->enable($option->capability());
             }
+
+            if ($option instanceof UsesSequenceNumbersInterface
+                && $this->capabilities->isEnabled('UIDONLY')
+                && $option->usesSequenceNumbers()) {
+                throw new InvalidArgumentException('Message sequence numbers cannot be used after enabling UIDONLY.');
+            }
         }
     }
 
     /**
      * {@inheritDoc}
      */
-    public function examine(FolderInterface $folder, OptionInterface ...$options): Result
+    public function examine(FolderInterface $folder, OptionInterface ...$options): SelectionResult
     {
         $this->prepareSelectionOptions($options);
 
         $this->selected = null;
         $this->examined = $folder;
 
-        return new Result;
+        return new SelectionResult;
     }
 
     /**

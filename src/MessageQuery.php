@@ -5,8 +5,9 @@ namespace DirectoryTree\ImapEngine;
 use BackedEnum;
 use DateTimeInterface;
 use DirectoryTree\Imap\AppendResult;
+use DirectoryTree\Imap\Enums\ImapCommandName;
 use DirectoryTree\Imap\Enums\ImapIdentifier;
-use DirectoryTree\Imap\Enums\SortDirection;
+use DirectoryTree\Imap\Enums\ImapSortDirection;
 use DirectoryTree\Imap\Exceptions\ImapCapabilityException;
 use DirectoryTree\Imap\Exceptions\ImapCommandException;
 use DirectoryTree\Imap\Fetch\ChangedSince;
@@ -42,7 +43,7 @@ class MessageQuery implements MessageQueryInterface
         protected FolderInterface $folder,
         protected ImapQueryBuilder $query,
     ) {
-        $this->ordering = new UidOrder(SortDirection::Descending);
+        $this->ordering = new UidOrder(ImapSortDirection::Descending);
     }
 
     /**
@@ -207,8 +208,8 @@ class MessageQuery implements MessageQueryInterface
         $cursor?->assertMatches($mailbox, $folder, $uidValidity, $this->ordering->direction->value);
 
         $maxUid = $cursor?->maxUid ?? (int) $status['UIDNEXT'] - 1;
-        $from = $this->ordering->direction === SortDirection::Ascending ? ($cursor?->uid ?? 0) + 1 : 1;
-        $to = $this->ordering->direction === SortDirection::Descending ? ($cursor?->uid ?? $maxUid + 1) - 1 : $maxUid;
+        $from = $this->ordering->direction === ImapSortDirection::Ascending ? ($cursor?->uid ?? 0) + 1 : 1;
+        $to = $this->ordering->direction === ImapSortDirection::Descending ? ($cursor?->uid ?? $maxUid + 1) - 1 : $maxUid;
 
         if ($from > $to) {
             return new CursorPaginator(new MessageCollection);
@@ -330,9 +331,9 @@ class MessageQuery implements MessageQueryInterface
         $capabilities = $mailbox->capabilities();
         $destination = FolderPath::encode($mailbox, $folder);
 
-        if ($capabilities->supports('MOVE')) {
+        if ($capabilities->isSupported('MOVE')) {
             $this->folder->connection()->move($uids, $destination);
-        } elseif ($capabilities->supports('UIDPLUS')) {
+        } elseif ($capabilities->isSupported('UIDPLUS')) {
             $this->folder->connection()->copy($uids, $destination);
 
             $this->destroy($uids, $expunge);
@@ -445,8 +446,8 @@ class MessageQuery implements MessageQueryInterface
         }
 
         return match ($this->ordering->direction) {
-            SortDirection::Ascending => $uids->sort(SORT_NUMERIC),
-            SortDirection::Descending => $uids->sortDesc(SORT_NUMERIC),
+            ImapSortDirection::Ascending => $uids->sort(SORT_NUMERIC),
+            ImapSortDirection::Descending => $uids->sortDesc(SORT_NUMERIC),
         };
     }
 
@@ -534,18 +535,11 @@ class MessageQuery implements MessageQueryInterface
 
             return ($messages[0] ?? null)?->uid();
         } catch (ImapCommandException $e) {
-            // IMAP servers may return an error if the message number is not found.
-            // If the identifier being used is a message number, and the message
-            // number is in the command tokens, we can assume this has occurred
-            // and safely ignore the error and return null.
-            if (
-                $identifier === ImapIdentifier::MessageNumber
-                && in_array($id, $e->command()->tokens())
-            ) {
+            // Servers may reject a FETCH for a sequence number that no longer exists.
+            if ($e->command()->type() === ImapCommandName::Fetch) {
                 return null;
             }
 
-            // Otherwise, re-throw the exception.
             throw $e;
         }
     }

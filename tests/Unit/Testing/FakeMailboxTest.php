@@ -18,9 +18,9 @@ test('it can be created with basic properties', function () {
     expect($mailbox)->toBeInstanceOf(FakeMailbox::class);
     expect($mailbox->config('host'))->toBe('imap.example.com');
     expect($mailbox->config('username'))->toBe('user1');
-    expect($mailbox->capabilities()->all())->toBe(['IMAP4REV1', 'STARTTLS']);
-    expect($mailbox->capabilities()->supports('imap4rev1'))->toBeTrue();
-    expect($mailbox->capabilities()->supports('START'))->toBeFalse();
+    expect($mailbox->capabilities()->advertised())->toBe(['IMAP4REV1', 'STARTTLS']);
+    expect($mailbox->capabilities()->isSupported('imap4rev1'))->toBeTrue();
+    expect($mailbox->capabilities()->isSupported('START'))->toBeFalse();
 });
 
 test('equivalent mailbox configurations produce the same fingerprint', function () {
@@ -82,17 +82,17 @@ test('it tracks enabled capabilities until reconnection', function () {
     $mailbox = FakeMailbox::make(capabilities: ['QRESYNC']);
     $capabilities = $mailbox->capabilities();
 
-    expect($mailbox->capabilities()->enabled('QRESYNC'))->toBeFalse();
+    expect($mailbox->capabilities()->isEnabled('QRESYNC'))->toBeFalse();
 
     $mailbox->enable('qresync');
 
-    expect($mailbox->capabilities()->enabled('QRESYNC'))->toBeTrue();
-    expect($capabilities->enabled('QRESYNC'))->toBeFalse();
+    expect($mailbox->capabilities()->isEnabled('QRESYNC'))->toBeTrue();
+    expect($capabilities->isEnabled('QRESYNC'))->toBeFalse();
 
     $mailbox->reconnect();
 
-    expect($mailbox->capabilities()->enabled('QRESYNC'))->toBeFalse();
-    expect($mailbox->capabilities()->supports('QRESYNC'))->toBeTrue();
+    expect($mailbox->capabilities()->isEnabled('QRESYNC'))->toBeFalse();
+    expect($mailbox->capabilities()->isSupported('QRESYNC'))->toBeTrue();
 });
 
 test('it resets connection state when disconnected', function () {
@@ -104,8 +104,8 @@ test('it resets connection state when disconnected', function () {
     $mailbox->disconnect();
 
     expect($mailbox->selected($folder))->toBeFalse()
-        ->and($mailbox->capabilities()->supports('QRESYNC'))->toBeTrue()
-        ->and($mailbox->capabilities()->enabled('QRESYNC'))->toBeFalse();
+        ->and($mailbox->capabilities()->isSupported('QRESYNC'))->toBeTrue()
+        ->and($mailbox->capabilities()->isEnabled('QRESYNC'))->toBeFalse();
 });
 
 test('it resets connection state when cloned', function () {
@@ -118,10 +118,10 @@ test('it resets connection state when cloned', function () {
     $clone = clone $mailbox;
 
     expect($clone->selected($folder))->toBeFalse()
-        ->and($clone->capabilities()->supports('QRESYNC'))->toBeTrue()
-        ->and($clone->capabilities()->enabled('QRESYNC'))->toBeFalse()
+        ->and($clone->capabilities()->isSupported('QRESYNC'))->toBeTrue()
+        ->and($clone->capabilities()->isEnabled('QRESYNC'))->toBeFalse()
         ->and($mailbox->selected($folder))->toBeTrue()
-        ->and($mailbox->capabilities()->enabled('QRESYNC'))->toBeTrue();
+        ->and($mailbox->capabilities()->isEnabled('QRESYNC'))->toBeTrue();
 });
 
 test('it rejects enabling unsupported capabilities without enabling the rest', function (): void {
@@ -129,18 +129,18 @@ test('it rejects enabling unsupported capabilities without enabling the rest', f
 
     expect(fn () => $mailbox->enable('qresync', 'condstore'))->toThrow(
         ImapCapabilityException::class,
-        'Unable to enable capability [CONDSTORE]. IMAP server does not support it.',
+        'Unable to enable capability [CONDSTORE]. The IMAP server did not advertise it.',
     );
-    expect($mailbox->capabilities()->enabled('QRESYNC'))->toBeFalse();
+    expect($mailbox->capabilities()->isEnabled('QRESYNC'))->toBeFalse();
 });
 
 test('it requires an exact advertised capability to enable', function () {
     $mailbox = FakeMailbox::make(capabilities: ['AUTH=XOAUTH2']);
 
-    expect($mailbox->capabilities()->supports('AUTH'))->toBeTrue();
+    expect($mailbox->capabilities()->isSupported('AUTH'))->toBeTrue();
     expect(fn () => $mailbox->enable('AUTH'))->toThrow(
         ImapCapabilityException::class,
-        'Unable to enable capability [AUTH]. IMAP server does not support it.',
+        'Unable to enable capability [AUTH]. The IMAP server did not advertise it.',
     );
 });
 
@@ -187,8 +187,20 @@ test('it enables selection options that require enablement', function () {
 
     $mailbox->select($folder, options: new QuickResync(777, 42));
 
-    expect($mailbox->capabilities()->enabled('QRESYNC'))->toBeTrue();
+    expect($mailbox->capabilities()->isEnabled('QRESYNC'))->toBeTrue();
     expect($mailbox->selected($folder))->toBeTrue();
+});
+
+test('uidonly allows qresync without sequence match data', function () {
+    $folder = new FakeFolder('INBOX');
+    $mailbox = FakeMailbox::make(folders: [$folder], capabilities: ['UIDONLY', 'QRESYNC']);
+    $mailbox->enable('UIDONLY');
+
+    $folder->select(true, new QuickResync(1, 42, [7]));
+
+    expect($mailbox->selected($folder))->toBeTrue();
+    expect(fn () => $folder->examine(new QuickResync(1, 42, [7], [[1], [7]])))
+        ->toThrow(InvalidArgumentException::class, 'Message sequence numbers cannot be used after enabling UIDONLY.');
 });
 
 test('it cannot enable selection options after selecting a folder', function () {
@@ -203,7 +215,7 @@ test('it cannot enable selection options after selecting a folder', function () 
         'Unable to enable capabilities while a folder is selected or examined. Reconnect before enabling them.',
     );
 
-    expect($mailbox->capabilities()->enabled('QRESYNC'))->toBeFalse();
+    expect($mailbox->capabilities()->isEnabled('QRESYNC'))->toBeFalse();
     expect($mailbox->selected($inbox))->toBeTrue();
     expect($mailbox->selected($archive))->toBeFalse();
 });
@@ -221,7 +233,7 @@ test('it cannot enable selection options after examining a folder', function () 
         'Unable to enable capabilities while a folder is selected or examined. Reconnect before enabling them.',
     );
 
-    expect($mailbox->capabilities()->enabled('QRESYNC'))->toBeFalse();
+    expect($mailbox->capabilities()->isEnabled('QRESYNC'))->toBeFalse();
     expect($mailbox->selected($archive))->toBeFalse();
 });
 
@@ -239,7 +251,7 @@ test('cloned folders belong to and select the cloned mailbox', function () {
 
     $mailbox->enable('QRESYNC');
 
-    expect($clone->capabilities()->enabled('QRESYNC'))->toBeFalse();
+    expect($clone->capabilities()->isEnabled('QRESYNC'))->toBeFalse();
 });
 
 test('fake examine validates and enables selection options', function () {
@@ -247,7 +259,7 @@ test('fake examine validates and enables selection options', function () {
     $folder = $mailbox->folders()->find('INBOX');
 
     expect($folder->examine(new QuickResync(1, 42))->changes()->messages())->toBeEmpty();
-    expect($mailbox->capabilities()->enabled('QRESYNC'))->toBeTrue();
+    expect($mailbox->capabilities()->isEnabled('QRESYNC'))->toBeTrue();
     expect($mailbox->selected($folder))->toBeFalse();
     expect($folder->examine(new CondStore)->changes()->messages())->toBeEmpty();
     expect($folder->expunge()->sequenceNumbers())->toBeEmpty();

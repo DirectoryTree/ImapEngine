@@ -41,7 +41,9 @@ class Message implements Arrayable, JsonSerializable, MessageInterface
         protected FolderInterface $folder,
         protected FetchedMessageData $data,
     ) {
-        $data->uid();
+        if ($data->uid() === null) {
+            throw new LogicException('The message UID was not fetched.');
+        }
     }
 
     /**
@@ -226,12 +228,12 @@ class Message implements Arrayable, JsonSerializable, MessageInterface
         $mailbox = $this->folder->mailbox();
 
         switch (true) {
-            case $mailbox->capabilities()->supports('MOVE'):
+            case $mailbox->capabilities()->isSupported('MOVE'):
                 $destination = FolderPath::encode($mailbox, $folder);
 
                 return $this->folder->connection()->move($this->uid(), $destination)->uid();
 
-            case $mailbox->capabilities()->supports('UIDPLUS'):
+            case $mailbox->capabilities()->isSupported('UIDPLUS'):
                 $uid = $this->copy($folder);
 
                 $this->delete($expunge);

@@ -1,8 +1,8 @@
 <?php
 
 use DirectoryTree\Imap\Enums\ImapIdentifier;
+use DirectoryTree\Imap\Enums\ImapSortDirection;
 use DirectoryTree\Imap\Enums\ImapSortKey;
-use DirectoryTree\Imap\Enums\SortDirection;
 use DirectoryTree\Imap\Exceptions\Exception;
 use DirectoryTree\Imap\Exceptions\ImapCapabilityException;
 use DirectoryTree\Imap\Selection\QuickResync;
@@ -116,7 +116,7 @@ test('it orders messages by uid', function () {
         ->all();
 
     $descending = $query
-        ->orderByUid(SortDirection::Descending)
+        ->orderByUid(ImapSortDirection::Descending)
         ->get()
         ->map(fn (FakeMessage $message) => $message->uid())
         ->all();
@@ -289,7 +289,7 @@ test('it can find message by uid', function () {
     expect($message->uid())->toBe(2);
 });
 
-test('it can find a message by message number', function () {
+test('it can find a message by sequence number', function () {
     $folder = new FakeFolder('INBOX', messages: new MessageCollection([
         new FakeMessage(30),
         new FakeMessage(10),
@@ -298,9 +298,19 @@ test('it can find a message by message number', function () {
 
     $query = new FakeMessageQuery($folder);
 
-    expect($query->find(2, ImapIdentifier::MessageNumber)?->uid())->toBe(20);
-    expect($query->findOrFail(3, ImapIdentifier::MessageNumber)->uid())->toBe(30);
-    expect($query->find(4, ImapIdentifier::MessageNumber))->toBeNull();
+    expect($query->find(2, ImapIdentifier::SequenceNumber)?->uid())->toBe(20);
+    expect($query->findOrFail(3, ImapIdentifier::SequenceNumber)->uid())->toBe(30);
+    expect($query->find(4, ImapIdentifier::SequenceNumber))->toBeNull();
+});
+
+test('uidonly allows uid lookups but rejects sequence numbers', function () {
+    $folder = new FakeFolder('INBOX', messages: new MessageCollection([new FakeMessage(42)]));
+    $mailbox = FakeMailbox::make(folders: [$folder], capabilities: ['UIDONLY']);
+    $mailbox->enable('UIDONLY');
+
+    expect($folder->messages()->find(42)->uid())->toBe(42);
+    expect(fn () => $folder->messages()->find(1, ImapIdentifier::SequenceNumber))
+        ->toThrow(InvalidArgumentException::class, 'Message sequence numbers cannot be used after enabling UIDONLY.');
 });
 
 test('it returns null when message not found', function () {

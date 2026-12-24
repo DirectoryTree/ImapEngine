@@ -4,18 +4,16 @@ namespace DirectoryTree\ImapEngine;
 
 use DirectoryTree\Imap\Authentication;
 use DirectoryTree\Imap\Capabilities;
-use DirectoryTree\Imap\Capability;
 use DirectoryTree\Imap\Collections\ResponseCollection;
 use DirectoryTree\Imap\Connection\ConnectionInterface;
 use DirectoryTree\Imap\Connection\ImapConnection;
 use DirectoryTree\Imap\Connection\Loggers\EchoLogger;
 use DirectoryTree\Imap\Connection\Loggers\FileLogger;
 use DirectoryTree\Imap\Connection\Streams\ImapStream;
-use DirectoryTree\Imap\Connection\Tokens\Token;
 use DirectoryTree\Imap\Exceptions\ImapCapabilityException;
 use DirectoryTree\Imap\Selection\OptionInterface;
 use DirectoryTree\Imap\Selection\RequiresEnablementInterface;
-use DirectoryTree\Imap\Selection\Result;
+use DirectoryTree\Imap\SelectionResult;
 use DirectoryTree\ImapEngine\Support\FolderPath;
 use Exception;
 use InvalidArgumentException;
@@ -51,19 +49,12 @@ class Mailbox implements MailboxInterface
     /**
      * The result from the currently selected folder.
      */
-    protected ?Result $selection = null;
+    protected ?SelectionResult $selection = null;
 
     /**
      * The currently selected or examined folder.
      */
     protected ?FolderInterface $folder = null;
-
-    /**
-     * The cached mailbox capabilities.
-     *
-     * @see https://datatracker.ietf.org/doc/html/rfc9051#section-6.1.1
-     */
-    protected ?Capabilities $capabilities = null;
 
     /**
      * The mailbox connection.
@@ -94,7 +85,6 @@ class Mailbox implements MailboxInterface
         $this->folder = null;
         $this->selection = null;
         $this->connection = null;
-        $this->capabilities = null;
     }
 
     /**
@@ -184,7 +174,7 @@ class Mailbox implements MailboxInterface
         });
 
         try {
-            $this->connection->connect($this->config('host'), $this->config('port'), [
+            $greeting = $this->connection->connect($this->config('host'), $this->config('port'), [
                 'tls' => $this->config('tls'),
                 'proxy' => $this->config('proxy'),
                 'debug' => $this->config('debug'),
@@ -193,7 +183,9 @@ class Mailbox implements MailboxInterface
                 'validate_cert' => $this->config('validate_cert'),
             ]);
 
-            $this->authenticate();
+            if ($greeting->isOk()) {
+                $this->authenticate();
+            }
         } catch (Throwable $e) {
             $this->connection->disconnect();
             $this->reset();
@@ -264,14 +256,7 @@ class Mailbox implements MailboxInterface
      */
     public function capabilities(): Capabilities
     {
-        $connection = $this->connection();
-
-        return $this->capabilities ??= Capabilities::from(
-            ...array_map(
-                fn (Token $token) => Capability::make($token->value),
-                $connection->capability()->data()
-            )
-        );
+        return $this->connection()->capabilities();
     }
 
     /**
@@ -279,8 +264,7 @@ class Mailbox implements MailboxInterface
      */
     public function enable(string ...$capabilities): ResponseCollection
     {
-        $current = $this->capabilities();
-        $requested = $current->toEnable(...$capabilities);
+        $requested = $this->capabilities()->toEnable(...$capabilities);
 
         if (empty($requested)) {
             return new ResponseCollection;
@@ -292,29 +276,13 @@ class Mailbox implements MailboxInterface
             );
         }
 
-        $responses = $this->connection()->enable(...$requested);
-
-        $items = $current->items();
-
-        foreach ($responses->untagged('ENABLED') as $response) {
-            foreach ($response->data() as $token) {
-                $capability = Capability::make($token->value, enabled: true);
-
-                if ($current->has($capability->name())) {
-                    $items[$capability->name()] = $capability;
-                }
-            }
-        }
-
-        $this->capabilities = Capabilities::from(...array_values($items));
-
-        return $responses;
+        return $this->connection()->enable(...$requested);
     }
 
     /**
      * {@inheritDoc}
      */
-    public function select(FolderInterface $folder, bool $force = false, OptionInterface ...$options): Result
+    public function select(FolderInterface $folder, bool $force = false, OptionInterface ...$options): SelectionResult
     {
         $this->prepareSelectionOptions($options);
 
@@ -334,7 +302,7 @@ class Mailbox implements MailboxInterface
     /**
      * {@inheritDoc}
      */
-    public function examine(FolderInterface $folder, OptionInterface ...$options): Result
+    public function examine(FolderInterface $folder, OptionInterface ...$options): SelectionResult
     {
         $this->prepareSelectionOptions($options);
 
@@ -370,12 +338,6 @@ class Mailbox implements MailboxInterface
 
             if ($option instanceof RequiresEnablementInterface) {
                 $this->enable($option->capability());
-
-                if (! $this->capabilities()->enabled($option->capability())) {
-                    throw new ImapCapabilityException(
-                        "Unable to select folder with [{$option->capability()}]. IMAP server did not enable it."
-                    );
-                }
             }
         }
     }

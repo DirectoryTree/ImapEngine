@@ -83,7 +83,7 @@ test('queried body sections reach messages and are reused only for peeking', fun
     $stream = new FakeStream;
     $stream->open();
     $stream->feed([
-        '* OK Welcome to IMAP',
+        '* OK [CAPABILITY IMAP4rev1] Welcome to IMAP',
         'TAG1 OK Logged in',
         'TAG2 OK SELECT completed',
         '* SEARCH 7',
@@ -113,7 +113,7 @@ test('partial body sections are not treated as complete cached parts', function 
     $stream = new FakeStream;
     $stream->open();
     $stream->feed([
-        '* OK Welcome to IMAP',
+        '* OK [CAPABILITY IMAP4rev1] Welcome to IMAP',
         'TAG1 OK Logged in',
         'TAG2 OK SELECT completed',
         '* 1 FETCH (UID 7 BODY[1.2] "complete content" EMAILID (M123))',
@@ -140,7 +140,7 @@ test('body structure is fetched lazily and cached on the message', function (): 
     $stream = new FakeStream;
     $stream->open();
     $stream->feed([
-        '* OK Welcome to IMAP',
+        '* OK [CAPABILITY IMAP4rev1] Welcome to IMAP',
         'TAG1 OK Logged in',
         'TAG2 OK SELECT completed',
         '* 1 FETCH (UID 7 BODYSTRUCTURE ("text" "plain" NIL NIL NIL "7bit" 7 1))',
@@ -186,7 +186,7 @@ test('nested body parts are fetched using their full section numbers', function 
     $stream = new FakeStream;
     $stream->open();
     $stream->feed([
-        '* OK Welcome to IMAP',
+        '* OK [CAPABILITY IMAP4rev1] Welcome to IMAP',
         'TAG1 OK Logged in',
         'TAG2 OK SELECT completed',
         '* 1 FETCH (UID 7 BODY[1.1] "Hello")',
@@ -216,7 +216,7 @@ test('empty fetched headers do not trigger repeated fetches', function () {
     $stream = new FakeStream;
     $stream->open();
     $stream->feed([
-        '* OK Welcome to IMAP',
+        '* OK [CAPABILITY IMAP4rev1] Welcome to IMAP',
         'TAG1 OK Logged in',
         'TAG2 OK SELECT completed',
         '* 1 FETCH (UID 7 BODY[HEADER] "")',
@@ -238,7 +238,7 @@ test('empty fetched headers do not trigger repeated fetches', function () {
 test('lazy body loading ignores unsolicited uid updates before the requested response', function () {
     $stream = new FakeStream;
     $stream->feed([
-        '* OK Ready',
+        '* OK [CAPABILITY IMAP4rev1] Ready',
         'TAG1 OK Logged in',
         'TAG2 OK SELECT completed',
         '* 1 FETCH (UID 7 FLAGS (\\Seen) MODSEQ (43))',
@@ -258,15 +258,17 @@ test('lazy body loading ignores unsolicited uid updates before the requested res
 
 test('sequence-number fetch data without a uid remains readable but cannot become a message', function () {
     $connection = ImapConnection::fake([
-        '* OK Welcome', '* 5 FETCH (FLAGS (\\Seen))', 'TAG1 OK FETCH completed',
+        '* PREAUTH Ready', 'TAG1 OK SELECT completed',
+        '* 5 FETCH (FLAGS (\\Seen))', 'TAG2 OK FETCH completed',
     ]);
     $connection->connect('localhost');
-    $result = $connection->fetch(5, 'FLAGS', ImapIdentifier::MessageNumber);
+    $connection->select();
+    $result = $connection->fetch(5, 'FLAGS', ImapIdentifier::SequenceNumber);
     $data = $result->messages()->first();
 
     expect($data->sequenceNumber())->toBe(5);
     expect($data->flags())->toBe(['\\Seen']);
-    expect(fn (): int => $data->uid())->toThrow(LogicException::class, 'The message UID was not fetched.');
+    expect($data->uid())->toBeNull();
     expect(fn (): Message => new Message(new Folder(new Mailbox, 'INBOX'), $data))
         ->toThrow(LogicException::class, 'The message UID was not fetched.');
 

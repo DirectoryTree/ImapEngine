@@ -7,7 +7,7 @@ use DirectoryTree\ImapEngine\MessageData;
 
 test('message cursors fetch bounded batches lazily without changing query pagination', function (bool $stopEarly) {
     $connection = ImapConnection::fake([
-        '* OK Welcome', 'TAG1 OK LOGIN completed', 'TAG2 OK SELECT completed',
+        '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK LOGIN completed', 'TAG2 OK SELECT completed',
         '* SEARCH 3 1 2', 'TAG3 OK SEARCH completed',
         '* 2 FETCH (UID 2 FLAGS ())', '* 1 FETCH (UID 1 FLAGS ())', 'TAG4 OK FETCH completed',
         '* 3 FETCH (UID 3 FLAGS ())', 'TAG5 OK FETCH completed',

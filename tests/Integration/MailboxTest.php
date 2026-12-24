@@ -27,7 +27,7 @@ test('the inbox can be queried before loading its folder metadata', function () 
 test('capabilities', function () {
     $mailbox = mailbox();
 
-    expect(array_flip($mailbox->capabilities()->all()))->toHaveKeys([
+    expect(array_flip($mailbox->capabilities()->advertised()))->toHaveKeys([
         'IMAP4REV1',
         'LITERAL+',
         'UIDPLUS',

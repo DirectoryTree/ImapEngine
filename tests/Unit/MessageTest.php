@@ -16,7 +16,7 @@ test('it moves message using MOVE when capable and returns the new UID', functio
     ]);
 
     $mailbox->connect(ImapConnection::fake([
-        '* OK Welcome to IMAP',
+        '* OK [CAPABILITY IMAP4rev1] Welcome to IMAP',
         'TAG1 OK Logged in',
         '* CAPABILITY IMAP4rev1 STARTTLS MOVE AUTH=PLAIN',
         'TAG2 OK CAPABILITY completed',
@@ -40,7 +40,7 @@ test('it moves message using MOVE when capable and returns the new UID', functio
 
 test('move reads the destination UID sent before the expunge', function () {
     $connection = ImapConnection::fake([
-        '* OK Welcome', 'TAG1 OK Logged in',
+        '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK Logged in',
         '* CAPABILITY IMAP4rev1 MOVE UIDPLUS', 'TAG2 OK CAPABILITY completed',
         'TAG3 OK SELECT completed',
         '* OK [ALERT] Mailbox almost full',
@@ -59,7 +59,7 @@ test('move reads the destination UID sent before the expunge', function () {
 
 test('move returns null when the server omits COPYUID', function () {
     $connection = ImapConnection::fake([
-        '* OK Welcome', 'TAG1 OK Logged in',
+        '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK Logged in',
         '* CAPABILITY IMAP4rev1 MOVE', 'TAG2 OK CAPABILITY completed',
         'TAG3 OK SELECT completed',
         '* 3 EXPUNGE',
@@ -80,7 +80,7 @@ test('it copies and then deletes message using UIDPLUS when incapable of MOVE an
     ]);
 
     $mailbox->connect(ImapConnection::fake([
-        '* OK Welcome to IMAP',
+        '* OK [CAPABILITY IMAP4rev1] Welcome to IMAP',
         'TAG1 OK Logged in',
         '* CAPABILITY IMAP4rev1 STARTTLS UIDPLUS AUTH=PLAIN',
         'TAG2 OK CAPABILITY completed',
@@ -113,7 +113,7 @@ test('it only expunges the deleted message', function () {
     $stream = new FakeStream;
 
     $stream->feed([
-        '* OK Welcome to IMAP',
+        '* OK [CAPABILITY IMAP4rev1] Welcome to IMAP',
         'TAG1 OK Logged in',
         '* CAPABILITY IMAP4rev1 UIDPLUS',
         'TAG2 OK CAPABILITY completed',
@@ -144,7 +144,7 @@ test('it only expunges the deleted message', function () {
 
 test('deleting with expunge leaves the message untouched when UIDPLUS is unavailable', function () {
     $connection = ImapConnection::fake([
-        '* OK Welcome', 'TAG1 OK Logged in',
+        '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK Logged in',
         '* CAPABILITY IMAP4rev1', 'TAG2 OK CAPABILITY completed',
     ]);
     $mailbox = new Mailbox;
@@ -165,7 +165,7 @@ test('it throws exception when server does not support MOVE or UIDPLUS capabilit
     ]);
 
     $mailbox->connect(ImapConnection::fake([
-        '* OK Welcome to IMAP',
+        '* OK [CAPABILITY IMAP4rev1] Welcome to IMAP',
         'TAG1 OK Logged in',
         '* CAPABILITY IMAP4rev1 STARTTLS AUTH=PLAIN',
         'TAG2 OK CAPABILITY completed',
@@ -190,7 +190,7 @@ test('it can mark and unmark a message as flagged', function () {
     ]);
 
     $mailbox->connect(ImapConnection::fake([
-        '* OK Welcome to IMAP',
+        '* OK [CAPABILITY IMAP4rev1] Welcome to IMAP',
         'TAG1 OK Logged in',
         'TAG2 OK SELECT completed',
         'TAG3 OK STORE completed',
@@ -229,7 +229,7 @@ test('it retains the latest flags and modification sequence returned by STORE', 
     ]);
 
     $mailbox->connect(ImapConnection::fake([
-        '* OK Welcome to IMAP',
+        '* OK [CAPABILITY IMAP4rev1] Welcome to IMAP',
         'TAG1 OK Logged in',
         'TAG2 OK SELECT completed',
         '* 1 FETCH (UID 1 FLAGS (\\Seen) MODSEQ (43))',
@@ -261,7 +261,7 @@ test('it can determine if two messages are the same', function () {
     ]);
 
     $mailbox->connect(ImapConnection::fake([
-        '* OK Welcome to IMAP',
+        '* OK [CAPABILITY IMAP4rev1] Welcome to IMAP',
         'TAG1 OK Logged in',
     ]));
 
@@ -329,7 +329,7 @@ test('it serializes and unserializes the message correctly', function () {
     ]);
 
     $mailbox->connect(ImapConnection::fake([
-        '* OK Welcome to IMAP',
+        '* OK [CAPABILITY IMAP4rev1] Welcome to IMAP',
         'TAG1 OK Logged in',
     ]));
 
@@ -360,7 +360,7 @@ test('it fetches text content from body structure when body is not loaded', func
     ]);
 
     $mailbox->connect(ImapConnection::fake([
-        '* OK Welcome to IMAP',
+        '* OK [CAPABILITY IMAP4rev1] Welcome to IMAP',
         'TAG1 OK Logged in',
         'TAG2 OK SELECT completed',
         '* 1 FETCH (UID 1 BODY[1] {12}',
@@ -394,7 +394,7 @@ test('it fetches html content from body structure when body is not loaded', func
     ]);
 
     $mailbox->connect(ImapConnection::fake([
-        '* OK Welcome to IMAP',
+        '* OK [CAPABILITY IMAP4rev1] Welcome to IMAP',
         'TAG1 OK Logged in',
         'TAG2 OK SELECT completed',
         '* 1 FETCH (UID 1 BODY[1] {21}',
@@ -430,7 +430,7 @@ test('it decodes base64 encoded content when lazy loading', function () {
     $encodedContent = base64_encode('Hello World!');
 
     $mailbox->connect(ImapConnection::fake([
-        '* OK Welcome to IMAP',
+        '* OK [CAPABILITY IMAP4rev1] Welcome to IMAP',
         'TAG1 OK Logged in',
         'TAG2 OK SELECT completed',
         '* 1 FETCH (UID 1 BODY[1] {'.(strlen($encodedContent) + 2).'}',
@@ -464,7 +464,7 @@ test('it decodes quoted-printable encoded content when lazy loading', function (
     $encodedContent = 'Hello=20World!';
 
     $mailbox->connect(ImapConnection::fake([
-        '* OK Welcome to IMAP',
+        '* OK [CAPABILITY IMAP4rev1] Welcome to IMAP',
         'TAG1 OK Logged in',
         'TAG2 OK SELECT completed',
         '* 1 FETCH (UID 1 BODY[1] {'.(strlen($encodedContent) + 2).'}',
@@ -500,7 +500,7 @@ test('it converts charset to utf-8 when lazy loading', function () {
     $encodedContent = mb_convert_encoding($originalContent, 'ISO-8859-1', 'UTF-8');
 
     $mailbox->connect(ImapConnection::fake([
-        '* OK Welcome to IMAP',
+        '* OK [CAPABILITY IMAP4rev1] Welcome to IMAP',
         'TAG1 OK Logged in',
         'TAG2 OK SELECT completed',
         '* 1 FETCH (UID 1 BODY[1] {'.(strlen($encodedContent) + 2).'}',
@@ -532,7 +532,7 @@ test('it uses parsed body when body is already loaded', function () {
     ]);
 
     $mailbox->connect(ImapConnection::fake([
-        '* OK Welcome to IMAP',
+        '* OK [CAPABILITY IMAP4rev1] Welcome to IMAP',
         'TAG1 OK Logged in',
     ]));
 
@@ -566,7 +566,7 @@ test('it fetches text from multipart message body structure', function () {
     ]);
 
     $mailbox->connect(ImapConnection::fake([
-        '* OK Welcome to IMAP',
+        '* OK [CAPABILITY IMAP4rev1] Welcome to IMAP',
         'TAG1 OK Logged in',
         'TAG2 OK SELECT completed',
         '* 1 FETCH (UID 1 BODY[1] {14}',
@@ -601,7 +601,7 @@ test('it fetches html from multipart message body structure', function () {
     ]);
 
     $mailbox->connect(ImapConnection::fake([
-        '* OK Welcome to IMAP',
+        '* OK [CAPABILITY IMAP4rev1] Welcome to IMAP',
         'TAG1 OK Logged in',
         'TAG2 OK SELECT completed',
         '* 1 FETCH (UID 1 BODY[2] {21}',
@@ -636,7 +636,7 @@ test('it fetches body structure automatically when not preloaded', function () {
     // This simulates a message fetched without its body structure, then accessing text().
     // The server will respond with: 1) body structure fetch, 2) body part fetch
     $mailbox->connect(ImapConnection::fake([
-        '* OK Welcome to IMAP',
+        '* OK [CAPABILITY IMAP4rev1] Welcome to IMAP',
         'TAG1 OK Logged in',
         'TAG2 OK SELECT completed',
         // Response for BODYSTRUCTURE fetch
@@ -672,7 +672,7 @@ test('it fetches body structure automatically for html when not preloaded', func
     ]);
 
     $mailbox->connect(ImapConnection::fake([
-        '* OK Welcome to IMAP',
+        '* OK [CAPABILITY IMAP4rev1] Welcome to IMAP',
         'TAG1 OK Logged in',
         'TAG2 OK SELECT completed',
         // Response for BODYSTRUCTURE fetch
@@ -706,7 +706,7 @@ test('it fetches attachments from body structure', function () {
     $encodedContent = base64_encode('Hello World!');
 
     $mailbox->connect(ImapConnection::fake([
-        '* OK Welcome to IMAP',
+        '* OK [CAPABILITY IMAP4rev1] Welcome to IMAP',
         'TAG1 OK Logged in',
         'TAG2 OK Selected',
         '* 1 FETCH (UID 1 BODY[2]<0> {'.(strlen($encodedContent) + 2).'}',
@@ -771,7 +771,7 @@ test('it fetches attachments without a content disposition from body structure',
 
 test('fetching the full text after reading the headers updates the parsed message', function () {
     $connection = ImapConnection::fake([
-        '* OK Welcome', 'TAG1 OK Logged in',
+        '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK Logged in',
         'TAG2 OK SELECT completed',
         '* 1 FETCH (UID 7 BODY[TEXT] "Meeting at noon")',
         'TAG3 OK FETCH completed',
@@ -792,7 +792,7 @@ test('fetching the full text after reading the headers updates the parsed messag
 
 test('partial and identical body fetches reuse the parsed message', function () {
     $connection = ImapConnection::fake([
-        '* OK Welcome', 'TAG1 OK Logged in',
+        '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK Logged in',
         'TAG2 OK SELECT completed',
         '* 1 FETCH (UID 7 BODY[TEXT]<0> "Meet")',
         'TAG3 OK FETCH completed',
@@ -824,7 +824,7 @@ test('it fetches headers from server', function () {
     $headers = "Subject: Test Subject\r\nFrom: sender@example.com";
 
     $mailbox->connect(ImapConnection::fake([
-        '* OK Welcome to IMAP',
+        '* OK [CAPABILITY IMAP4rev1] Welcome to IMAP',
         'TAG1 OK Logged in',
         'TAG2 OK SELECT completed',
         '* 1 FETCH (UID 1 BODY[HEADER] {'.strlen($headers).'}',

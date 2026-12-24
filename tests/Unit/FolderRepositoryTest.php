@@ -9,7 +9,7 @@ use DirectoryTree\ImapEngine\Mailbox;
 
 test('folder references and patterns use modified UTF-7 until UTF-8 is enabled', function (): void {
     $connection = ImapConnection::fake([
-        '* OK Welcome', 'TAG1 OK Logged in',
+        '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK Logged in',
         '* CAPABILITY IMAP4rev1 IMAP4rev2 ENABLE UTF8=ACCEPT', 'TAG2 OK CAPABILITY completed',
         '* LIST () "/" "R&-D/&AMk-quipe &- RH"', 'TAG3 OK LIST completed',
     ]);
@@ -26,7 +26,7 @@ test('folder references and patterns use modified UTF-7 until UTF-8 is enabled',
 
 test('rev2-only servers use UTF-8 for lookups without an explicit enable', function (): void {
     $connection = ImapConnection::fake([
-        '* OK Welcome', 'TAG1 OK Logged in',
+        '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK Logged in',
         '* CAPABILITY IMAP4rev2', 'TAG2 OK CAPABILITY completed',
         '+ Ready for literal',
         '* LIST () "/" "Équipe"', 'TAG3 OK LIST completed',
@@ -43,7 +43,7 @@ test('rev2-only servers use UTF-8 for lookups without an explicit enable', funct
 
 test('a wildcard listing decodes folder names using the session encoding', function (string $version, string $name, string $expected): void {
     $connection = ImapConnection::fake([
-        '* OK Welcome', 'TAG1 OK Logged in',
+        '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK Logged in',
         '* LIST () "/" "Archive/'.$name.'"', 'TAG2 OK LIST completed',
         "* CAPABILITY {$version}", 'TAG3 OK CAPABILITY completed',
     ]);
@@ -63,9 +63,9 @@ test('a wildcard listing decodes folder names using the session encoding', funct
 test('it requests special-use attributes when supported', function () {
     $stream = new FakeStream;
     $stream->feed([
-        '* OK Welcome to IMAP',
+        '* OK [CAPABILITY IMAP4rev1] Welcome to IMAP',
         'TAG1 OK Logged in',
-        '* CAPABILITY IMAP4rev1 SPECIAL-USE',
+        '* CAPABILITY IMAP4rev1 LIST-EXTENDED SPECIAL-USE',
         'TAG2 OK CAPABILITY completed',
         '* LIST (\\sent \\HasNoChildren) "/" "Outgoing"',
         'TAG3 OK LIST completed',
@@ -91,7 +91,7 @@ test('it requests special-use attributes when supported', function () {
 test('it does not infer special uses from folder names', function () {
     $stream = new FakeStream;
     $stream->feed([
-        '* OK Welcome to IMAP',
+        '* OK [CAPABILITY IMAP4rev1] Welcome to IMAP',
         'TAG1 OK Logged in',
         '* LIST (\\HasNoChildren) "/" "Sent Items"',
         'TAG2 OK LIST completed',
@@ -116,7 +116,7 @@ test('it does not infer special uses from folder names', function () {
 test('it resolves special-use attributes from an ordinary list response', function () {
     $stream = new FakeStream;
     $stream->feed([
-        '* OK Welcome to IMAP',
+        '* OK [CAPABILITY IMAP4rev1] Welcome to IMAP',
         'TAG1 OK Logged in',
         '* LIST (\\Sent \\HasNoChildren) "/" "Outgoing"',
         'TAG2 OK LIST completed',
@@ -140,9 +140,9 @@ test('it resolves special-use attributes from an ordinary list response', functi
 test('it resolves special-use attributes instead of matching folder names', function () {
     $stream = new FakeStream;
     $stream->feed([
-        '* OK Welcome to IMAP',
+        '* OK [CAPABILITY IMAP4rev1] Welcome to IMAP',
         'TAG1 OK Logged in',
-        '* CAPABILITY IMAP4rev1 SPECIAL-USE',
+        '* CAPABILITY IMAP4rev1 LIST-EXTENDED SPECIAL-USE',
         'TAG2 OK CAPABILITY completed',
         '* LIST (\\HasNoChildren) "/" "Sent"',
         '* LIST (\\Sent \\HasNoChildren) "/" "Outgoing"',
@@ -167,7 +167,7 @@ test('it resolves special-use attributes instead of matching folder names', func
 test('it returns null when a special-use folder cannot be resolved', function () {
     $stream = new FakeStream;
     $stream->feed([
-        '* OK Welcome to IMAP',
+        '* OK [CAPABILITY IMAP4rev1] Welcome to IMAP',
         'TAG1 OK Logged in',
         '* LIST (\\HasNoChildren) "/" "INBOX"',
         'TAG2 OK LIST completed',
@@ -189,7 +189,7 @@ test('it returns null when a special-use folder cannot be resolved', function ()
 test('it throws when requested folder data is not supported', function () {
     $stream = new FakeStream;
     $stream->feed([
-        '* OK Welcome to IMAP',
+        '* OK [CAPABILITY IMAP4rev1] Welcome to IMAP',
         'TAG1 OK Logged in',
         '* CAPABILITY IMAP4rev1',
         'TAG2 OK CAPABILITY completed',
@@ -212,7 +212,7 @@ test('it throws when requested folder data is not supported', function () {
 test('folder listing ignores additional untagged responses', function () {
     $stream = new FakeStream;
     $stream->feed([
-        '* OK Ready',
+        '* OK [CAPABILITY IMAP4rev1] Ready',
         'TAG1 OK Logged in',
         '* LIST () "/" "INBOX"',
         '* STATUS "INBOX" (MESSAGES 5)',

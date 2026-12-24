@@ -16,11 +16,34 @@ use DirectoryTree\ImapEngine\Watch;
 use Tests\Support\ScriptedMailbox;
 use Tests\Support\TimedImapConnection;
 
+test('watchers report uidfetch changes without treating the uid as a sequence number', function () {
+    $connection = ImapConnection::fake([
+        '* PREAUTH [CAPABILITY IMAP4rev1 IDLE ENABLE UIDONLY] Ready',
+        '* ENABLED UIDONLY', 'TAG1 OK ENABLE completed',
+        'TAG2 OK SELECT completed',
+        '+ idling', '* 42 UIDFETCH (FLAGS (\\Seen))',
+    ]);
+    $mailbox = Mailbox::make();
+    $mailbox->connect($connection);
+    $mailbox->enable('UIDONLY');
+    $received = [];
+
+    (new Watch($mailbox->inbox(), 30))->await(function (EventInterface $event) use (&$received) {
+        $received[] = $event;
+
+        return $event instanceof FolderSelected;
+    });
+
+    expect($received[1])->toBeInstanceOf(MessageFetched::class);
+    expect($received[1]->sequenceNumber())->toBeNull();
+    expect($received[1]->changes()->messages()->first()->uid())->toBe(42);
+});
+
 test('watcher delivers mailbox changes without fetching and closes when stopped', function () {
     $stream = new FakeStream;
     $stream->open();
     $stream->feed([
-        '* OK Welcome', 'TAG1 OK LOGIN completed',
+        '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK LOGIN completed',
         '* CAPABILITY IMAP4rev1 IDLE', 'TAG2 OK CAPABILITY completed',
         '* 1 EXISTS', '* OK [UIDVALIDITY 777]', 'TAG3 OK SELECT completed',
         '+ idling', '* 4 EXISTS', '* 2 FETCH (FLAGS (\\Seen))', '* 3 EXPUNGE',
@@ -50,7 +73,7 @@ test('callback connection exceptions propagate instead of causing a reconnect', 
     $stream = new FakeStream;
     $stream->open();
     $stream->feed([
-        '* OK Welcome', 'TAG1 OK LOGIN completed',
+        '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK LOGIN completed',
         '* CAPABILITY IMAP4rev1 IDLE', 'TAG2 OK CAPABILITY completed',
         'TAG3 OK SELECT completed', '+ idling', '* 4 EXISTS',
     ]);
@@ -70,11 +93,11 @@ test('callback connection exceptions propagate instead of causing a reconnect', 
 
 test('watcher reconnects when the server disconnects during setup', function (array $beforeDisconnect): void {
     $first = (new FakeStream)->disconnectWhenEmpty()->feed([
-        '* OK Welcome', 'TAG1 OK LOGIN completed',
+        '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK LOGIN completed',
         ...$beforeDisconnect,
     ]);
     $second = ImapConnection::fake([
-        '* OK Welcome', 'TAG1 OK LOGIN completed',
+        '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK LOGIN completed',
         '* CAPABILITY IMAP4rev1 IDLE', 'TAG2 OK CAPABILITY completed',
         '* OK [UIDVALIDITY 888]', 'TAG3 OK SELECT completed',
         '+ idling', '* 4 EXISTS',
@@ -106,7 +129,7 @@ test('watcher emits a fresh selection after reconnecting', function () {
     $first = new FakeStream;
     $first->open();
     $first->feed([
-        '* OK Welcome', 'TAG1 OK LOGIN completed',
+        '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK LOGIN completed',
         '* CAPABILITY IMAP4rev1 IDLE', 'TAG2 OK CAPABILITY completed',
         '* OK [UIDVALIDITY 777]', 'TAG3 OK SELECT completed',
         '+ idling', '* Bye Restarting',
@@ -114,7 +137,7 @@ test('watcher emits a fresh selection after reconnecting', function () {
     $second = new FakeStream;
     $second->open();
     $second->feed([
-        '* OK Welcome', 'TAG1 OK LOGIN completed',
+        '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK LOGIN completed',
         '* CAPABILITY IMAP4rev1 IDLE', 'TAG2 OK CAPABILITY completed',
         '* OK [UIDVALIDITY 888]', 'TAG3 OK SELECT completed',
     ]);
@@ -141,12 +164,12 @@ test('watcher emits a fresh selection after reconnecting', function () {
 
 test('watcher checks for idle support again after reconnecting', function () {
     $first = ImapConnection::fake([
-        '* OK Welcome', 'TAG1 OK LOGIN completed',
+        '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK LOGIN completed',
         '* CAPABILITY IMAP4rev1 IDLE', 'TAG2 OK CAPABILITY completed',
         'TAG3 OK SELECT completed', '+ idling', '* BYE Restarting',
     ]);
     $second = ImapConnection::fake([
-        '* OK Welcome', 'TAG1 OK LOGIN completed',
+        '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK LOGIN completed',
         '* CAPABILITY IMAP4rev1', 'TAG2 OK CAPABILITY completed',
     ]);
     $mailbox = new ScriptedMailbox($first, $second);
@@ -181,7 +204,7 @@ test('watcher honors renewal intervals longer than 29 minutes', function () {
     $stream = new FakeStream;
     $stream->open();
     $stream->feed([
-        '* OK Welcome', 'TAG1 OK LOGIN completed',
+        '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK LOGIN completed',
         '* CAPABILITY IMAP4rev1 IDLE', 'TAG2 OK CAPABILITY completed',
         'TAG3 OK SELECT completed',
         '+ idling', '* 4 EXISTS', '* 5 EXISTS', '* 3 EXPUNGE', 'TAG4 OK IDLE completed',
@@ -223,7 +246,7 @@ test('watcher reads the mailbox timeout when finishing idle', function () {
     Carbon::setTestNow('2026-09-27 12:00:00');
     $stream = new FakeStream;
     $stream->feed([
-        '* OK Welcome', 'TAG1 OK LOGIN completed',
+        '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK LOGIN completed',
         '* CAPABILITY IMAP4rev1 IDLE', 'TAG2 OK CAPABILITY completed',
         'TAG3 OK SELECT completed',
         '+ idling', '* 4 EXISTS', '* 3 EXPUNGE', 'TAG4 OK IDLE completed',
@@ -270,7 +293,7 @@ test('watcher renews busy idle sessions and preserves queued updates', function 
     $stream = new FakeStream;
     $stream->open();
     $stream->feed([
-        '* OK Welcome', 'TAG1 OK LOGIN completed',
+        '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK LOGIN completed',
         '* CAPABILITY IMAP4rev1 IDLE', 'TAG2 OK CAPABILITY completed',
         'TAG3 OK SELECT completed',
         '+ idling', '* 4 EXISTS', '* 3 EXPUNGE', 'TAG4 OK IDLE completed',

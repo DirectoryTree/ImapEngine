@@ -12,7 +12,7 @@ use Tests\Support\ScriptedMailbox;
 
 test('poll propagates callback exceptions without reconnecting', function (string $exceptionClass) {
     $connection = ImapConnection::fake([
-        '* OK Welcome', 'TAG1 OK LOGIN completed',
+        '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK LOGIN completed',
         '* OK [UIDNEXT 1]', 'TAG2 OK SELECT completed',
         '* OK [UIDNEXT 2]', 'TAG3 OK SELECT completed',
         'TAG4 OK NOOP completed',
@@ -35,14 +35,14 @@ test('poll propagates callback exceptions without reconnecting', function (strin
 
 test('poll still reconnects when retrieving messages loses the connection', function () {
     $first = (new FakeStream)->disconnectWhenEmpty()->feed([
-        '* OK Welcome', 'TAG1 OK LOGIN completed',
+        '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK LOGIN completed',
         '* CAPABILITY IMAP4rev1', 'TAG2 OK CAPABILITY completed',
         '* OK [UIDVALIDITY 1]', '* OK [UIDNEXT 1]', 'TAG3 OK SELECT completed',
         '* OK [UIDVALIDITY 1]', 'TAG4 OK SELECT completed',
         'TAG5 OK NOOP completed',
     ]);
     $second = ImapConnection::fake([
-        '* OK Welcome', 'TAG1 OK LOGIN completed',
+        '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK LOGIN completed',
         '* CAPABILITY IMAP4rev1', 'TAG2 OK CAPABILITY completed',
         '* OK [UIDVALIDITY 1]', '* OK [UIDNEXT 2]', 'TAG3 OK SELECT completed',
         '* OK [UIDVALIDITY 1]', 'TAG4 OK SELECT completed',
@@ -74,7 +74,7 @@ test('poll still reconnects when retrieving messages loses the connection', func
 
 test('poll stops and disconnects immediately when the callback returns false', function () {
     $connection = ImapConnection::fake([
-        '* OK Welcome', 'TAG1 OK LOGIN completed',
+        '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK LOGIN completed',
         '* OK [UIDNEXT 1]', 'TAG2 OK SELECT completed',
         '* OK [UIDNEXT 3]', 'TAG3 OK SELECT completed',
         'TAG4 OK NOOP completed',
@@ -100,7 +100,7 @@ test('poll stops and disconnects immediately when the callback returns false', f
 
 test('poll uses the highest existing UID when the server omits UIDNEXT', function () {
     $connection = ImapConnection::fake([
-        '* OK Welcome', 'TAG1 OK LOGIN completed',
+        '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK LOGIN completed',
         '* OK [UIDVALIDITY 1]', 'TAG2 OK SELECT completed',
         'TAG3 OK NOOP completed',
         '* SEARCH 2 6', 'TAG4 OK SEARCH completed',
@@ -126,7 +126,7 @@ test('poll uses the highest existing UID when the server omits UIDNEXT', functio
 
 test('poll preserves or resets its uid baseline when selecting again', function (int $validity, int $uidNext, array $expected) {
     $connection = ImapConnection::fake([
-        '* OK Welcome', 'TAG1 OK LOGIN completed',
+        '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK LOGIN completed',
         '* OK [UIDVALIDITY 1]', '* OK [UIDNEXT 1]', 'TAG2 OK SELECT completed',
         '* OK [UIDVALIDITY 1]', '* OK [UIDNEXT 4]', 'TAG3 OK SELECT completed',
         'TAG4 OK NOOP completed',

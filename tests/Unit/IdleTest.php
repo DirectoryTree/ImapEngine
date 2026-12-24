@@ -6,7 +6,7 @@ use DirectoryTree\Imap\Connection\Streams\FakeStream;
 use DirectoryTree\Imap\Connection\Tokens\Atom;
 use DirectoryTree\Imap\Connection\Tokens\Number;
 use DirectoryTree\Imap\Exceptions\ImapConnectionClosedException;
-use DirectoryTree\Imap\Selection\Result;
+use DirectoryTree\Imap\SelectionResult;
 use DirectoryTree\ImapEngine\Idle\Events\FolderSelected;
 use DirectoryTree\ImapEngine\Idle\Events\MessagesExist;
 use DirectoryTree\ImapEngine\MessageInterface;
@@ -14,11 +14,11 @@ use Tests\Support\ScriptedFolder;
 use Tests\Support\ScriptedMailbox;
 
 test('idle tracks arrivals across count notifications', function (?int $uidNext, int $notifications, array $responses, array $expected) {
-    $connection = ImapConnection::fake(['* OK Welcome', 'TAG1 OK LOGIN completed', ...$responses]);
+    $connection = ImapConnection::fake(['* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK LOGIN completed', ...$responses]);
     $mailbox = new ScriptedMailbox;
     $mailbox->connect($connection);
     $folder = new ScriptedFolder($mailbox, 'INBOX', [
-        new FolderSelected('INBOX', new Result(uidValidity: 1, uidNext: $uidNext)),
+        new FolderSelected('INBOX', new SelectionResult(uidValidity: 1, uidNext: $uidNext)),
         ...array_fill(0, $notifications, new MessagesExist('INBOX', new UntaggedResponse([
             new Atom('*'), new Number('3'), new Atom('EXISTS'),
         ]))),
@@ -69,7 +69,7 @@ test('idle tracks arrivals across count notifications', function (?int $uidNext,
 
 test('idle reconciles a reconnect selection before waiting for another notification', function (int $validity, array $expected) {
     $connection = ImapConnection::fake([
-        '* OK Welcome', 'TAG1 OK LOGIN completed',
+        '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK LOGIN completed',
         '* OK [UIDVALIDITY 1]', 'TAG2 OK SELECT completed',
         'TAG3 OK NOOP completed',
         '* SEARCH 7', 'TAG4 OK SEARCH completed',
@@ -78,8 +78,8 @@ test('idle reconciles a reconnect selection before waiting for another notificat
     $mailbox = new ScriptedMailbox;
     $mailbox->connect($connection);
     $folder = new ScriptedFolder($mailbox, 'INBOX', [
-        new FolderSelected('INBOX', new Result(uidValidity: 1, uidNext: 7)),
-        new FolderSelected('INBOX', new Result(uidValidity: $validity, uidNext: 8)),
+        new FolderSelected('INBOX', new SelectionResult(uidValidity: 1, uidNext: 7)),
+        new FolderSelected('INBOX', new SelectionResult(uidValidity: $validity, uidNext: 8)),
         ...($validity === 1 ? [new MessagesExist('INBOX', new UntaggedResponse([
             new Atom('*'), new Number('1'), new Atom('EXISTS'),
         ]))] : []),
@@ -101,10 +101,10 @@ test('idle reconciles a reconnect selection before waiting for another notificat
 
 test('idle retries a lost application connection and respects uid validity', function (array $beforeDisconnect, int $validity, array $expected) {
     $stream = (new FakeStream)->disconnectWhenEmpty();
-    $stream->feed(['* OK Welcome', 'TAG1 OK LOGIN completed', ...$beforeDisconnect]);
+    $stream->feed(['* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK LOGIN completed', ...$beforeDisconnect]);
     $first = new ImapConnection($stream);
     $second = ImapConnection::fake([
-        '* OK Welcome', 'TAG1 OK LOGIN completed',
+        '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK LOGIN completed',
         '* OK [UIDVALIDITY '.$validity.']', 'TAG2 OK SELECT completed',
         'TAG3 OK NOOP completed',
         '* SEARCH 7', 'TAG4 OK SEARCH completed',
@@ -113,7 +113,7 @@ test('idle retries a lost application connection and respects uid validity', fun
     $mailbox = new ScriptedMailbox($first, $second);
     $mailbox->connect();
     $folder = new ScriptedFolder($mailbox, 'INBOX', [
-        new FolderSelected('INBOX', new Result(uidValidity: 1, uidNext: 7)),
+        new FolderSelected('INBOX', new SelectionResult(uidValidity: 1, uidNext: 7)),
         new MessagesExist('INBOX', new UntaggedResponse([
             new Atom('*'), new Number('1'), new Atom('EXISTS'),
         ])),
@@ -136,7 +136,7 @@ test('idle retries a lost application connection and respects uid validity', fun
 
 test('idle propagates callback connection exceptions without reconnecting', function () {
     $connection = ImapConnection::fake([
-        '* OK Welcome', 'TAG1 OK LOGIN completed',
+        '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK LOGIN completed',
         '* OK [UIDVALIDITY 1]', 'TAG2 OK SELECT completed',
         'TAG3 OK NOOP completed',
         '* SEARCH 7', 'TAG4 OK SEARCH completed',
@@ -145,7 +145,7 @@ test('idle propagates callback connection exceptions without reconnecting', func
     $mailbox = new ScriptedMailbox;
     $mailbox->connect($connection);
     $folder = new ScriptedFolder($mailbox, 'INBOX', [
-        new FolderSelected('INBOX', new Result(uidValidity: 1, uidNext: 7)),
+        new FolderSelected('INBOX', new SelectionResult(uidValidity: 1, uidNext: 7)),
         new MessagesExist('INBOX', new UntaggedResponse([
             new Atom('*'), new Number('1'), new Atom('EXISTS'),
         ])),

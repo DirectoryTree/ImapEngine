@@ -11,11 +11,14 @@ use DirectoryTree\ImapEngine\Mailbox;
 
 test('folder selection events preserve large vanished ranges through serialization', function () {
     $connection = ImapConnection::fake([
-        '* OK Welcome',
+        '* PREAUTH [CAPABILITY IMAP4rev1 ENABLE QRESYNC] Ready',
+        '* ENABLED QRESYNC',
+        'TAG1 OK ENABLE completed',
         '* VANISHED (EARLIER) 2:4294967295',
-        'TAG1 OK SELECT completed',
+        'TAG2 OK SELECT completed',
     ]);
     $connection->connect('imap.example.com');
+    $connection->enable('QRESYNC');
 
     $event = new FolderSelected('INBOX', $connection->select('INBOX', new QuickResync(777, 42)));
     $connection->disconnect();
@@ -32,7 +35,7 @@ test('mailbox enables qresync before selecting and keeps the folder selected', f
     $stream = new FakeStream;
     $stream->open();
     $stream->feed([
-        '* OK Welcome to IMAP',
+        '* OK [CAPABILITY IMAP4rev1] Welcome to IMAP',
         'TAG1 OK Logged in',
         '* CAPABILITY IMAP4rev1 CONDSTORE QRESYNC',
         'TAG2 OK CAPABILITY completed',
@@ -61,7 +64,7 @@ test('mailbox enables qresync before selecting and keeps the folder selected', f
 test('mailbox does not select with qresync when the server does not enable it', function () {
     $stream = new FakeStream;
     $stream->feed([
-        '* OK Ready',
+        '* OK [CAPABILITY IMAP4rev1] Ready',
         'TAG1 OK Logged in',
         '* CAPABILITY IMAP4rev1 ENABLE QRESYNC',
         'TAG2 OK CAPABILITY completed',
@@ -75,7 +78,7 @@ test('mailbox does not select with qresync when the server does not enable it', 
 
     expect(fn () => $folder->select(options: new QuickResync(777, 42)))->toThrow(
         ImapCapabilityException::class,
-        'Unable to select folder with [QRESYNC]. IMAP server did not enable it.',
+        'The IMAP server has not enabled [QRESYNC] on this connection.',
     );
 
     $stream->assertWritten('TAG3 ENABLE QRESYNC');
@@ -85,7 +88,7 @@ test('mailbox does not select with qresync when the server does not enable it', 
 test('mailbox rejects enabling qresync after selecting a folder', function () {
     $stream = new FakeStream;
     $stream->feed([
-        '* OK Ready',
+        '* OK [CAPABILITY IMAP4rev1] Ready',
         'TAG1 OK Logged in',
         'TAG2 OK SELECT completed',
         '* CAPABILITY IMAP4rev1 ENABLE QRESYNC',
@@ -106,7 +109,7 @@ test('mailbox rejects enabling qresync after selecting a folder', function () {
 test('mailbox rejects enabling qresync after examining a folder', function () {
     $stream = new FakeStream;
     $stream->feed([
-        '* OK Ready',
+        '* OK [CAPABILITY IMAP4rev1] Ready',
         'TAG1 OK Logged in',
         'TAG2 OK EXAMINE completed',
         '* CAPABILITY IMAP4rev1 ENABLE QRESYNC',
@@ -128,7 +131,7 @@ test('a saved query reselects its folder and fetches changes without searching f
     $stream = new FakeStream;
     $stream->open();
     $stream->feed([
-        '* OK Welcome to IMAP',
+        '* OK [CAPABILITY IMAP4rev1] Welcome to IMAP',
         'TAG1 OK Logged in',
         '* 3 EXISTS',
         'TAG2 OK SELECT completed',
@@ -157,7 +160,7 @@ test('a saved query reselects its folder and fetches changes without searching f
 
 test('qresync alone allows condstore selection and fetching changes without enabling qresync', function (): void {
     $connection = ImapConnection::fake([
-        '* OK Ready',
+        '* OK [CAPABILITY IMAP4rev1] Ready',
         'TAG1 OK Logged in',
         '* CAPABILITY IMAP4rev1 ENABLE QRESYNC',
         'TAG2 OK CAPABILITY completed',
@@ -183,7 +186,7 @@ test('qresync alone allows condstore selection and fetching changes without enab
 test('vanished synchronization requires qresync to be enabled before selection', function () {
     $stream = new FakeStream;
     $stream->feed([
-        '* OK Ready',
+        '* OK [CAPABILITY IMAP4rev1] Ready',
         'TAG1 OK Logged in',
         '* CAPABILITY IMAP4rev1 ENABLE QRESYNC',
         'TAG2 OK CAPABILITY completed',
@@ -194,7 +197,7 @@ test('vanished synchronization requires qresync to be enabled before selection',
 
     expect(fn () => $query->changesSince(42, [7], vanished: true))->toThrow(
         ImapCapabilityException::class,
-        'Enable QRESYNC before selecting a folder to request vanished messages.',
+        'The IMAP server has not enabled [QRESYNC] on this connection.',
     );
     $stream->assertNotWritten('ENABLE QRESYNC');
     $stream->assertNotWritten('UID FETCH');
@@ -203,7 +206,7 @@ test('vanished synchronization requires qresync to be enabled before selection',
 test('vanished synchronization reuses qresync enabled before selection', function () {
     $stream = new FakeStream;
     $stream->feed([
-        '* OK Ready',
+        '* OK [CAPABILITY IMAP4rev1] Ready',
         'TAG1 OK Logged in',
         '* CAPABILITY IMAP4rev1 ENABLE QRESYNC',
         'TAG2 OK CAPABILITY completed',
@@ -225,7 +228,7 @@ test('vanished synchronization reuses qresync enabled before selection', functio
     $query->changesSince(42, [7], vanished: true);
 
     expect($result->vanishedUids()->all())->toBe([7]);
-    expect($mailbox->capabilities()->enabled('QRESYNC'))->toBeTrue();
+    expect($mailbox->capabilities()->isEnabled('QRESYNC'))->toBeTrue();
     $stream->assertWritten('TAG3 ENABLE QRESYNC');
     $stream->assertWritten('TAG4 SELECT "INBOX"');
     $stream->assertWritten('TAG5 UID FETCH 7 (FLAGS) (CHANGEDSINCE 42 VANISHED)');
@@ -236,7 +239,7 @@ test('vanished synchronization reuses qresync enabled before selection', functio
 test('advertised qresync is not treated as enabled when the server does not acknowledge it', function () {
     $stream = new FakeStream;
     $stream->feed([
-        '* OK Ready',
+        '* OK [CAPABILITY IMAP4rev1] Ready',
         'TAG1 OK Logged in',
         '* CAPABILITY IMAP4rev1 ENABLE QRESYNC',
         'TAG2 OK CAPABILITY completed',
@@ -248,7 +251,7 @@ test('advertised qresync is not treated as enabled when the server does not ackn
     $mailbox->enable('QRESYNC');
     $query = (new Folder($mailbox, 'INBOX'))->messages();
 
-    expect($mailbox->capabilities()->enabled('QRESYNC'))->toBeFalse();
+    expect($mailbox->capabilities()->isEnabled('QRESYNC'))->toBeFalse();
     expect(fn () => $query->changesSince(42, [7], vanished: true))->toThrow(ImapCapabilityException::class);
     $stream->assertNotWritten('UID FETCH');
 });
@@ -256,7 +259,7 @@ test('advertised qresync is not treated as enabled when the server does not ackn
 test('empty synchronization sets return without capability checks or fetch commands', function (bool $vanished) {
     $stream = new FakeStream;
     $stream->feed([
-        '* OK Ready',
+        '* OK [CAPABILITY IMAP4rev1] Ready',
         'TAG1 OK Logged in',
     ]);
 

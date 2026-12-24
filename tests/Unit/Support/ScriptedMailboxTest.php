@@ -5,11 +5,11 @@ use Tests\Support\ScriptedMailbox;
 
 test('mailbox clones and reconnects consume the same session queue', function () {
     $first = ImapConnection::fake([
-        '* OK Welcome', 'TAG1 OK LOGIN completed',
+        '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK LOGIN completed',
         '* BYE Logging out', 'TAG2 OK LOGOUT completed',
     ]);
-    $second = ImapConnection::fake(['* OK Welcome', 'TAG1 OK LOGIN completed']);
-    $third = ImapConnection::fake(['* OK Welcome', 'TAG1 OK LOGIN completed']);
+    $second = ImapConnection::fake(['* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK LOGIN completed']);
+    $third = ImapConnection::fake(['* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK LOGIN completed']);
     $mailbox = new ScriptedMailbox($first, $second, $third);
     $mailbox->connect();
     $mailbox->connect();

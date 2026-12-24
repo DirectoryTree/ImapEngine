@@ -62,7 +62,7 @@ test('international folder paths can be reused for lookups and message transfers
 test('international folders remain accessible when the session encoding changes', function (string $capability): void {
     $mailbox = mailbox();
 
-    if (! $mailbox->capabilities()->has($capability)) {
+    if (! $mailbox->capabilities()->isAdvertised($capability)) {
         test()->markTestSkipped("Server does not support {$capability}.");
     }
 
@@ -168,7 +168,7 @@ test('delete', function () {
 test('quota', function () {
     $folder = mailbox()->inbox();
 
-    if (! $folder->mailbox()->capabilities()->supports('QUOTA')) {
+    if (! $folder->mailbox()->capabilities()->isSupported('QUOTA')) {
         expect(fn () => $folder->quota())->toThrow(ImapCapabilityException::class);
 
         return;

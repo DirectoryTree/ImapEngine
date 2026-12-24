@@ -88,7 +88,7 @@ test('a copied mailbox starts with a fresh connection', function (Closure $copy)
     $mailbox = Mailbox::make(['host' => 'imap.example.com']);
 
     $mailbox->connect(ImapConnection::fake([
-        '* OK Welcome to IMAP',
+        '* OK [CAPABILITY IMAP4rev1] Welcome to IMAP',
         'TAG1 OK Logged in',
         'TAG2 OK SELECT completed',
         '* CAPABILITY IMAP4rev1 IDLE',
@@ -98,7 +98,7 @@ test('a copied mailbox starts with a fresh connection', function (Closure $copy)
     $inbox = new Folder($mailbox, 'INBOX');
     $mailbox->select($inbox);
 
-    expect($mailbox->capabilities()->all())->toBe(['IMAP4REV1', 'IDLE']);
+    expect($mailbox->capabilities()->advertised())->toBe(['IMAP4REV1', 'IDLE']);
 
     $restored = $copy($mailbox);
 
@@ -108,13 +108,13 @@ test('a copied mailbox starts with a fresh connection', function (Closure $copy)
     expect($restored->selected($inbox))->toBeFalse();
 
     $restored->connect(ImapConnection::fake([
-        '* OK Welcome to IMAP',
+        '* OK [CAPABILITY IMAP4rev1] Welcome to IMAP',
         'TAG1 OK Logged in',
         '* CAPABILITY IMAP4rev1 UIDPLUS',
         'TAG2 OK CAPABILITY completed',
     ]));
 
-    expect($restored->capabilities()->all())->toBe(['IMAP4REV1', 'UIDPLUS']);
+    expect($restored->capabilities()->advertised())->toBe(['IMAP4REV1', 'UIDPLUS']);
 })->with([
     'serialized' => [fn (Mailbox $mailbox): Mailbox => unserialize(serialize($mailbox))],
     'cloned' => [fn (Mailbox $mailbox): Mailbox => clone $mailbox],
@@ -124,35 +124,61 @@ test('connect', function () {
     $mailbox = Mailbox::make();
 
     $mailbox->connect(ImapConnection::fake([
-        '* OK Welcome to IMAP',
+        '* OK [CAPABILITY IMAP4rev1] Welcome to IMAP',
         'TAG1 OK Logged in',
     ]));
 
     expect($mailbox->connected())->toBeTrue();
 });
 
+test('login requires a TLS connection before sending credentials', function () {
+    $connection = ImapConnection::fake(['* OK [CAPABILITY IMAP4rev1] Welcome']);
+    $mailbox = Mailbox::make(['encryption' => null]);
+
+    expect(fn () => $mailbox->connect($connection))->toThrow(LogicException::class, 'LOGIN requires a TLS connection.');
+    expect($mailbox->connected())->toBeFalse();
+    $connection->stream()->assertNotWritten('LOGIN');
+});
+
+test('a preauthenticated connection skips authentication and uses the greeting capabilities', function () {
+    $connection = ImapConnection::fake([
+        '* PREAUTH [CAPABILITY IMAP4rev1 IDLE] Ready',
+        'TAG1 OK SELECT completed',
+    ]);
+    $mailbox = Mailbox::make();
+    $mailbox->connect($connection);
+
+    expect($mailbox->capabilities()->isSupported('IDLE'))->toBeTrue();
+    $mailbox->inbox()->select();
+
+    $connection->stream()->assertWritten('TAG1 SELECT "INBOX"');
+    $connection->stream()->assertNotWritten('LOGIN');
+    $connection->stream()->assertNotWritten('AUTHENTICATE');
+    $connection->stream()->assertNotWritten('CAPABILITY');
+});
+
 test('a closed connection is replaced on demand without reusing its selection or capabilities', function () {
     $first = ImapConnection::fake([
-        '* OK Welcome', 'TAG1 OK LOGIN completed',
+        '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK LOGIN completed',
         '* CAPABILITY IMAP4rev1 IDLE', 'TAG2 OK CAPABILITY completed',
         '* OK [UIDVALIDITY 1]', 'TAG3 OK SELECT completed',
     ]);
     $second = ImapConnection::fake([
-        '* OK Welcome', 'TAG1 OK LOGIN completed',
+        '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK LOGIN completed',
         '* CAPABILITY IMAP4rev1 SORT', 'TAG2 OK CAPABILITY completed',
         '* OK [UIDVALIDITY 2]', 'TAG3 OK SELECT completed',
     ]);
     $mailbox = new ScriptedMailbox($first, $second);
     $folder = new Folder($mailbox, 'INBOX');
 
-    expect($mailbox->capabilities()->supports('IDLE'))->toBeTrue();
+    expect($mailbox->capabilities()->isSupported('IDLE'))->toBeTrue();
     expect($folder->select()->uidValidity())->toBe(1);
 
     $first->disconnect();
 
     expect($mailbox->selected($folder))->toBeFalse();
     expect($mailbox->connected())->toBeFalse();
-    expect($mailbox->capabilities()->supports('SORT'))->toBeTrue();
+    expect($mailbox->capabilities()->isSupported('SORT'))->toBeTrue();
     expect($folder->select()->uidValidity())->toBe(2);
     $second->disconnect();
 });
@@ -199,7 +225,7 @@ test('reconnect preserves the mailbox and its folders while updating only the pa
 
     $stream = new FakeStream;
     $stream->feed([
-        '* OK Ready',
+        '* OK [CAPABILITY IMAP4rev1] Ready',
         'TAG1 OK Logged in',
         'TAG2 OK Selected',
         'TAG3 OK Logged out',
@@ -212,7 +238,7 @@ test('reconnect preserves the mailbox and its folders while updating only the pa
 
     $reconnected = new FakeStream;
     $reconnected->feed([
-        '* OK Ready',
+        '* OK [CAPABILITY IMAP4rev1] Ready',
         'TAG1 OK Logged in',
         'TAG2 OK Selected',
         '* SEARCH',
@@ -220,7 +246,7 @@ test('reconnect preserves the mailbox and its folders while updating only the pa
         'TAG4 OK Logged out',
     ]);
     $subsequent = new FakeStream;
-    $subsequent->feed(['* OK Ready', 'TAG1 OK Logged in']);
+    $subsequent->feed(['* OK [CAPABILITY IMAP4rev1] Ready', 'TAG1 OK Logged in']);
     $mailbox->connections = [new ImapConnection($reconnected), new ImapConnection($subsequent)];
 
     $mailbox->reconnect(password: $password);
@@ -309,10 +335,10 @@ test('connect throws exception with bad response', function () {
     ]);
 
     $mailbox->connect(ImapConnection::fake([
-        '* OK Welcome to IMAP',
+        '* OK [CAPABILITY IMAP4rev1] Welcome to IMAP',
         'TAG1 BAD Authentication failed',
     ]));
-})->throws(ImapCommandException::class, 'IMAP command "TAG1 LOGIN [redacted] [redacted]" failed. Response: "TAG1 BAD Authentication failed"');
+})->throws(ImapCommandException::class, 'IMAP command "LOGIN" failed. Response: "TAG1 BAD Authentication failed"');
 
 test('connect presents a client certificate alongside password authentication', function (string $encryption, bool $validateCert, array $overrides, bool $verifyPeer, bool $verifyPeerName) {
     $stream = new class extends FakeStream
@@ -323,7 +349,16 @@ test('connect presents a client certificate alongside password authentication', 
         }
     };
 
-    $stream->feed(['* OK Welcome to IMAP', 'TAG1 OK Completed', 'TAG2 OK Completed']);
+    $stream->feed($encryption === 'starttls' ? [
+        '* OK [CAPABILITY IMAP4rev1 STARTTLS LOGINDISABLED] Welcome',
+        'TAG1 OK Begin TLS negotiation',
+        '* CAPABILITY IMAP4rev1',
+        'TAG2 OK CAPABILITY completed',
+        'TAG3 OK Logged in',
+    ] : [
+        '* OK [CAPABILITY IMAP4rev1] Welcome',
+        'TAG1 OK Logged in',
+    ]);
 
     $tls = [
         'cafile' => '/path/to/ca.pem',
@@ -416,7 +451,7 @@ test('connect does not authenticate when the tls handshake fails', function (boo
     {
         public function __construct(protected bool|int $result) {}
 
-        public function setSocketSetCrypto(bool $enabled, ?int $method): bool|int
+        public function setCrypto(bool $enabled, ?int $method): bool|int
         {
             return $this->result;
         }
@@ -452,9 +487,9 @@ test('folder queries connect only when executed', function () {
         public function connect(?ConnectionInterface $connection = null): void
         {
             parent::connect($connection ?? ImapConnection::fake([
-                '* OK Welcome to IMAP',
+                '* OK [CAPABILITY IMAP4rev1] Welcome to IMAP',
                 'TAG1 OK Logged in',
-                '* CAPABILITY IMAP4rev1 SPECIAL-USE',
+                '* CAPABILITY IMAP4rev1 LIST-EXTENDED SPECIAL-USE',
                 'TAG2 OK CAPABILITY completed',
                 '* LIST (\\Sent) "/" "Outgoing"',
                 'TAG3 OK LIST completed',
@@ -473,7 +508,7 @@ test('folders', function () {
     $mailbox = Mailbox::make();
 
     $mailbox->connect(ImapConnection::fake([
-        '* OK Welcome to IMAP',
+        '* OK [CAPABILITY IMAP4rev1] Welcome to IMAP',
         'TAG1 OK Logged in',
         '* LIST (\\HasNoChildren) "/" "INBOX"',
         'TAG2 OK LIST completed',
@@ -488,7 +523,7 @@ test('folders', function () {
 
 test('inbox queries connect only when executed and skip the folder lookup', function () {
     $connection = ImapConnection::fake([
-        '* OK Welcome', 'TAG1 OK LOGIN completed',
+        '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK LOGIN completed',
         'TAG2 OK SELECT completed',
         '* SEARCH 3 5', 'TAG3 OK SEARCH completed',
     ]);
@@ -511,7 +546,7 @@ test('inbox queries connect only when executed and skip the folder lookup', func
 
 test('the inbox loads its delimiter and attributes together on first access', function () {
     $connection = ImapConnection::fake([
-        '* OK Welcome', 'TAG1 OK LOGIN completed',
+        '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK LOGIN completed',
         '* LIST (\\HasChildren) "." "INBOX"', 'TAG2 OK LIST completed',
     ]);
     $mailbox = new ScriptedMailbox($connection);
@@ -531,7 +566,7 @@ test('the inbox loads its delimiter and attributes together on first access', fu
 
 test('the inbox matches a server-listed inbox regardless of case', function () {
     $connection = ImapConnection::fake([
-        '* OK Welcome', 'TAG1 OK LOGIN completed',
+        '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK LOGIN completed',
         '* LIST () "/" "Inbox"', 'TAG2 OK LIST completed',
         'TAG3 OK SELECT completed',
     ]);
@@ -548,7 +583,7 @@ test('the inbox matches a server-listed inbox regardless of case', function () {
 test('an inbox can be serialized before loading its metadata', function () {
     $inbox = unserialize(serialize(Mailbox::make()->inbox()));
     $connection = ImapConnection::fake([
-        '* OK Welcome', 'TAG1 OK LOGIN completed',
+        '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK LOGIN completed',
         '* LIST () "." "INBOX"', 'TAG2 OK LIST completed',
     ]);
     $inbox->mailbox()->connect($connection);
@@ -569,23 +604,23 @@ test('capabilities', function () {
     ]);
 
     $mailbox->connect(ImapConnection::fake([
-        '* OK Welcome to IMAP',
+        '* OK [CAPABILITY IMAP4rev1] Welcome to IMAP',
         'TAG1 OK Logged in',
         '* CAPABILITY IMAP4rev1 STARTTLS AUTH=PLAIN',
         'TAG2 OK CAPABILITY completed',
     ]));
 
-    expect($mailbox->capabilities()->all())->toBe([
+    expect($mailbox->capabilities()->advertised())->toBe([
         'IMAP4REV1',
         'STARTTLS',
         'AUTH=PLAIN',
     ]);
 
-    expect($mailbox->capabilities()->supports('imap4rev1'))->toBeTrue();
-    expect($mailbox->capabilities()->supports('AUTH'))->toBeTrue();
-    expect($mailbox->capabilities()->supports('AUTH=PLAIN'))->toBeTrue();
-    expect($mailbox->capabilities()->supports('AUTH=LOGIN'))->toBeFalse();
-    expect($mailbox->capabilities()->supports('START'))->toBeFalse();
+    expect($mailbox->capabilities()->isSupported('imap4rev1'))->toBeTrue();
+    expect($mailbox->capabilities()->isSupported('AUTH'))->toBeTrue();
+    expect($mailbox->capabilities()->isSupported('AUTH=PLAIN'))->toBeTrue();
+    expect($mailbox->capabilities()->isSupported('AUTH=LOGIN'))->toBeFalse();
+    expect($mailbox->capabilities()->isSupported('START'))->toBeFalse();
 });
 
 test('mailbox xoauth2 configuration uses challenge based authentication', function () {

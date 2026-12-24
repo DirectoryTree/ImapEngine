@@ -5,7 +5,7 @@ namespace DirectoryTree\ImapEngine;
 use DirectoryTree\Imap\Connection\ConnectionInterface;
 use DirectoryTree\Imap\ExpungeResult;
 use DirectoryTree\Imap\Selection\OptionInterface;
-use DirectoryTree\Imap\Selection\Result;
+use DirectoryTree\Imap\SelectionResult;
 use DirectoryTree\ImapEngine\Idle\Events\EventInterface;
 
 interface FolderInterface
@@ -97,12 +97,12 @@ interface FolderInterface
     /**
      * Select the current folder.
      */
-    public function select(bool $force = false, OptionInterface ...$options): Result;
+    public function select(bool $force = false, OptionInterface ...$options): SelectionResult;
 
     /**
      * Select the current folder in read-only mode.
      */
-    public function examine(OptionInterface ...$options): Result;
+    public function examine(OptionInterface ...$options): SelectionResult;
 
     /**
      * Get the folder's quotas.

@@ -2,12 +2,11 @@
 
 namespace DirectoryTree\ImapEngine;
 
+use DirectoryTree\Imap\Enums\ImapSortDirection;
 use DirectoryTree\Imap\Enums\ImapSortKey;
-use DirectoryTree\Imap\Enums\SortDirection;
-use DirectoryTree\Imap\Exceptions\ImapCapabilityException;
 use DirectoryTree\Imap\FetchItemInterface;
 use DirectoryTree\Imap\ImapSort;
-use DirectoryTree\Imap\SortCriterion;
+use DirectoryTree\Imap\ImapSortCriterion;
 use DirectoryTree\ImapEngine\Collections\MessageCollection;
 use DirectoryTree\ImapEngine\Connection\CompiledSearch;
 use DirectoryTree\ImapEngine\Connection\ImapQueryBuilder;
@@ -176,10 +175,10 @@ trait QueriesMessages
      * {@inheritDoc}
      */
     public function orderByUid(
-        SortDirection|string $direction = SortDirection::Ascending,
+        ImapSortDirection|string $direction = ImapSortDirection::Ascending,
     ): static {
         $this->ordering = new UidOrder(
-            SortDirection::from(strtolower(Enum::value($direction))),
+            ImapSortDirection::from(strtolower(Enum::value($direction))),
         );
 
         return $this;
@@ -190,13 +189,13 @@ trait QueriesMessages
      */
     public function sortBy(
         ImapSortKey|string $key,
-        SortDirection|string $direction = SortDirection::Ascending,
+        ImapSortDirection|string $direction = ImapSortDirection::Ascending,
     ): static {
         $key = ImapSortKey::from(strtoupper(Enum::value($key)));
 
-        $direction = SortDirection::from(strtolower(Enum::value($direction)));
+        $direction = ImapSortDirection::from(strtolower(Enum::value($direction)));
 
-        $criterion = new SortCriterion($key, $direction);
+        $criterion = new ImapSortCriterion($key, $direction);
 
         if ($this->ordering instanceof ImapSort) {
             $this->ordering->add($criterion);
@@ -278,14 +277,8 @@ trait QueriesMessages
      */
     protected function assertCanFetchChanges(bool $vanished): void
     {
-        $capabilities = $this->folder->mailbox()->capabilities();
-
-        $capabilities->require($vanished ? 'QRESYNC' : 'CONDSTORE');
-
-        if ($vanished && ! $capabilities->enabled('QRESYNC')) {
-            throw new ImapCapabilityException(
-                'Enable QRESYNC before selecting a folder to request vanished messages.'
-            );
-        }
+        $this->folder->mailbox()->capabilities()->require(
+            $vanished ? 'QRESYNC' : 'CONDSTORE', enabled: $vanished
+        );
     }
 }

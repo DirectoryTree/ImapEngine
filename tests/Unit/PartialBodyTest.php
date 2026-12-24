@@ -26,7 +26,7 @@ test('partial ranges reject invalid bounds', function (int $offset, int $length)
 
 test('partial reads apply returned flags and modification sequences without caching chunks', function (string $updates, array $flags, int $modSequence): void {
     $connection = ImapConnection::fake([
-        '* OK Welcome', 'TAG1 OK Logged in',
+        '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK Logged in',
         'TAG2 OK Selected',
         '* 1 FETCH (UID 7 BODY[TEXT]<2> "cde" '.$updates.')',
         'TAG3 OK Fetched',
@@ -55,7 +55,7 @@ test('partial reads apply returned flags and modification sequences without cach
 
 test('a separate fetch update belongs to the message identified by the body response', function (): void {
     $connection = ImapConnection::fake([
-        '* OK Welcome', 'TAG1 OK Logged in',
+        '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK Logged in',
         'TAG2 OK Selected',
         '* 2 FETCH (UID 7 FLAGS (\\Seen) MODSEQ (4) BODY[TEXT]<0> "abc")',
         '* 2 FETCH (MODSEQ (6))',
@@ -83,7 +83,7 @@ test('partial fetches parse short and empty responses without caching them as fu
     $mailbox = new Mailbox;
     $wire = new FakeStream;
     $wire->feed([
-        '* OK Welcome',
+        '* OK [CAPABILITY IMAP4rev1] Welcome',
         'TAG1 OK Logged in',
         'TAG2 OK Selected',
         '* 1 FETCH (UID 7 BODY[2]<0> "abc")',

@@ -104,7 +104,7 @@ class Watch
     {
         $event = match ($response->name()) {
             'EXISTS' => MessagesExist::class,
-            'FETCH' => MessageFetched::class,
+            'FETCH', 'UIDFETCH' => MessageFetched::class,
             'EXPUNGE' => MessageExpunged::class,
             'VANISHED' => MessagesVanished::class,
             default => UnknownEvent::class,

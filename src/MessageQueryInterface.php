@@ -6,8 +6,8 @@ use BackedEnum;
 use DateTimeInterface;
 use DirectoryTree\Imap\AppendResult;
 use DirectoryTree\Imap\Enums\ImapIdentifier;
+use DirectoryTree\Imap\Enums\ImapSortDirection;
 use DirectoryTree\Imap\Enums\ImapSortKey;
-use DirectoryTree\Imap\Enums\SortDirection;
 use DirectoryTree\Imap\FetchItemInterface;
 use DirectoryTree\Imap\FetchResult;
 use DirectoryTree\ImapEngine\Collections\MessageCollection;
@@ -76,7 +76,7 @@ interface MessageQueryInterface
      * Order messages locally by UID, replacing any server-side sort criteria.
      */
     public function orderByUid(
-        SortDirection|string $direction = SortDirection::Ascending,
+        ImapSortDirection|string $direction = ImapSortDirection::Ascending,
     ): static;
 
     /**
@@ -86,7 +86,7 @@ interface MessageQueryInterface
      */
     public function sortBy(
         ImapSortKey|string $key,
-        SortDirection|string $direction = SortDirection::Ascending,
+        ImapSortDirection|string $direction = ImapSortDirection::Ascending,
     ): static;
 
     /**

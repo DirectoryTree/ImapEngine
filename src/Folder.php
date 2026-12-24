@@ -6,7 +6,7 @@ use Closure;
 use DirectoryTree\Imap\Connection\ConnectionInterface;
 use DirectoryTree\Imap\ExpungeResult;
 use DirectoryTree\Imap\Selection\OptionInterface;
-use DirectoryTree\Imap\Selection\Result;
+use DirectoryTree\Imap\SelectionResult;
 use DirectoryTree\ImapEngine\Connection\ImapQueryBuilder;
 use DirectoryTree\ImapEngine\Support\FolderPath;
 use Illuminate\Contracts\Support\Arrayable;
@@ -180,7 +180,7 @@ class Folder implements Arrayable, FolderInterface, JsonSerializable
     /**
      * {@inheritDoc}
      */
-    public function select(bool $force = false, OptionInterface ...$options): Result
+    public function select(bool $force = false, OptionInterface ...$options): SelectionResult
     {
         return $this->mailbox->select($this, $force, ...$options);
     }
@@ -188,7 +188,7 @@ class Folder implements Arrayable, FolderInterface, JsonSerializable
     /**
      * {@inheritDoc}
      */
-    public function examine(OptionInterface ...$options): Result
+    public function examine(OptionInterface ...$options): SelectionResult
     {
         return $this->mailbox->examine($this, ...$options);
     }

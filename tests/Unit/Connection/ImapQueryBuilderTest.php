@@ -5,6 +5,8 @@ use DirectoryTree\Imap\Connection\ImapCommand;
 use DirectoryTree\Imap\Connection\ImapCommandLine;
 use DirectoryTree\Imap\Connection\ImapConnection;
 use DirectoryTree\Imap\Connection\Streams\FakeStream;
+use DirectoryTree\Imap\Connection\TaggedCommand;
+use DirectoryTree\Imap\Enums\ImapCommandName;
 use DirectoryTree\ImapEngine\Connection\ImapQueryBuilder;
 use DirectoryTree\ImapEngine\Connection\RawQueryKey;
 use DirectoryTree\ImapEngine\Connection\RawQueryValue;
@@ -305,9 +307,11 @@ test('preserves literals inside nested boolean expressions', function () {
         $query->body('日本語')->whereNot('TEXT', 'مرحبا');
     });
 
-    $lines = (new ImapCommand('TAG1', 'UID SEARCH', $builder->compile()->criteria()))->compile();
+    $command = new ImapCommand(ImapCommandName::UidSearch, $builder->compile()->criteria());
+    $tagged = new TaggedCommand('TAG1', $command);
 
-    expect(array_map(fn (ImapCommandLine $line) => $line->value, $lines))->toBe([
+    expect((string) $tagged)->toBe('TAG1 UID SEARCH '.$builder->toImap());
+    expect(array_map(fn (ImapCommandLine $line) => $line->value, $tagged->compile()))->toBe([
         'TAG1 UID SEARCH OR (SUBJECT {5}',
         'café) (BODY {9}',
         '日本語 NOT TEXT {10}',

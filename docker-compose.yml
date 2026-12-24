@@ -4,13 +4,11 @@ services:
         environment:
             - GREENMAIL_OPTS=-Dgreenmail.setup.test.all -Dgreenmail.hostname=0.0.0.0 -Dgreenmail.auth.disabled -Dgreenmail.verbose
         ports:
-            - "127.0.0.1:3143:3143"
+            - "127.0.0.1:3993:3993"
 
     dovecot:
         image: dovecot/dovecot:2.4.3
         environment:
             USER_PASSWORD: password
-        volumes:
-            - ./tests/docker/dovecot.conf:/etc/dovecot/conf.d/99-test.conf:ro
         ports:
-            - "127.0.0.1:4143:31143"
+            - "127.0.0.1:4993:31993"

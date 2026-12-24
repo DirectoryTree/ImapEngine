@@ -56,9 +56,12 @@ function stub(string $filename): string
 
 function mailbox(array $config = []): Mailbox
 {
+    $host = getenv('MAILBOX_HOST');
+
     $mailbox = new Mailbox([
+        'validate_cert' => ! in_array($host, ['localhost', '127.0.0.1'], true),
         ...$config,
-        'host' => getenv('MAILBOX_HOST'),
+        'host' => $host,
         'port' => getenv('MAILBOX_PORT'),
         'username' => getenv('MAILBOX_USERNAME'),
         'password' => getenv('MAILBOX_PASSWORD'),

@@ -6,7 +6,7 @@ use DirectoryTree\Imap\Connection\ConnectionInterface;
 use DirectoryTree\Imap\Exceptions\Exception;
 use DirectoryTree\Imap\ExpungeResult;
 use DirectoryTree\Imap\Selection\OptionInterface;
-use DirectoryTree\Imap\Selection\Result;
+use DirectoryTree\Imap\SelectionResult;
 use DirectoryTree\ImapEngine\Collections\MessageCollection;
 use DirectoryTree\ImapEngine\ComparesFolders;
 use DirectoryTree\ImapEngine\FolderInterface;
@@ -14,6 +14,7 @@ use DirectoryTree\ImapEngine\Idle\Events\EventInterface;
 use DirectoryTree\ImapEngine\Idle\Events\FolderSelected;
 use DirectoryTree\ImapEngine\MailboxInterface;
 use DirectoryTree\ImapEngine\MessageQueryInterface;
+use InvalidArgumentException;
 
 class FakeFolder implements FolderInterface
 {
@@ -193,17 +194,17 @@ class FakeFolder implements FolderInterface
     /**
      * {@inheritDoc}
      */
-    public function select(bool $force = false, OptionInterface ...$options): Result
+    public function select(bool $force = false, OptionInterface ...$options): SelectionResult
     {
-        return $this->mailbox?->select($this, $force, ...$options) ?? new Result;
+        return $this->mailbox?->select($this, $force, ...$options) ?? new SelectionResult;
     }
 
     /**
      * {@inheritDoc}
      */
-    public function examine(OptionInterface ...$options): Result
+    public function examine(OptionInterface ...$options): SelectionResult
     {
-        return $this->mailbox?->examine($this, ...$options) ?? new Result;
+        return $this->mailbox?->examine($this, ...$options) ?? new SelectionResult;
     }
 
     /**
@@ -311,6 +312,21 @@ class FakeFolder implements FolderInterface
     public function getMessages(): MessageCollection
     {
         return clone $this->messages;
+    }
+
+    /**
+     * Look up a message in mailbox order, independent of the query's sort order.
+     */
+    public function getMessageBySequenceNumber(int $number): ?FakeMessage
+    {
+        if ($this->mailbox?->capabilities()->isEnabled('UIDONLY')) {
+            throw new InvalidArgumentException('Message sequence numbers cannot be used after enabling UIDONLY.');
+        }
+
+        return $this->messages
+            ->sortBy(fn (FakeMessage $message) => $message->uid())
+            ->values()
+            ->get($number - 1);
     }
 
     /**

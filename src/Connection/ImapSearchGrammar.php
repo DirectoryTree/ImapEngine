@@ -2,7 +2,7 @@
 
 namespace DirectoryTree\ImapEngine\Connection;
 
-use DirectoryTree\Imap\Connection\CommandArgument;
+use DirectoryTree\Imap\Connection\CommandArgumentFormatter;
 use DirectoryTree\Imap\Support\Assert;
 use DirectoryTree\Imap\Support\Str;
 use DirectoryTree\ImapEngine\Connection\Wheres\BasicWhere;
@@ -72,7 +72,7 @@ class ImapSearchGrammar
         if (! is_null($where->header)) {
             $header = strtoupper($where->header);
 
-            $part .= ' '.(Assert::isAtom($header) ? $header : CommandArgument::literal($header));
+            $part .= ' '.(Assert::isAtom($header) ? $header : CommandArgumentFormatter::literal($header));
         }
 
         if ($value instanceof RawQueryValue) {
@@ -96,7 +96,7 @@ class ImapSearchGrammar
         Assert::isValidUtf8($value);
 
         return new CompiledSearch(
-            [$part.' ', CommandArgument::literal($value)],
+            [$part.' ', CommandArgumentFormatter::literal($value)],
             Str::isAscii($value) ? null : 'UTF-8',
         );
     }

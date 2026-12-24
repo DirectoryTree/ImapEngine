@@ -8,8 +8,8 @@ use DirectoryTree\Imap\AppendResult;
 use DirectoryTree\Imap\Collections\MessageCollection as ImapMessageCollection;
 use DirectoryTree\Imap\Collections\VanishedCollection;
 use DirectoryTree\Imap\Enums\ImapIdentifier;
+use DirectoryTree\Imap\Enums\ImapSortDirection;
 use DirectoryTree\Imap\Enums\ImapSortKey;
-use DirectoryTree\Imap\Enums\SortDirection;
 use DirectoryTree\Imap\FetchedMessageData;
 use DirectoryTree\Imap\FetchResult;
 use DirectoryTree\Imap\Support\SequenceSet;
@@ -42,7 +42,7 @@ class FakeMessageQuery implements MessageQueryInterface
         protected FakeFolder $folder,
         protected ImapQueryBuilder $query = new ImapQueryBuilder
     ) {
-        $this->ordering = new UidOrder(SortDirection::Descending);
+        $this->ordering = new UidOrder(ImapSortDirection::Descending);
     }
 
     /**
@@ -157,14 +157,14 @@ class FakeMessageQuery implements MessageQueryInterface
         if ($this->ordering instanceof UidOrder) {
             return $messages->sortBy(
                 fn (MessageInterface $message) => $message->uid(),
-                descending: $this->ordering->direction === SortDirection::Descending,
+                descending: $this->ordering->direction === ImapSortDirection::Descending,
             )->values();
         }
 
         foreach (array_reverse($this->ordering->criteria) as $criterion) {
             $messages = $messages->sortBy(
                 fn (MessageInterface $message) => $this->sortValue($message, $criterion->key),
-                descending: $criterion->direction === SortDirection::Descending,
+                descending: $criterion->direction === ImapSortDirection::Descending,
             );
         }
 
@@ -244,10 +244,10 @@ class FakeMessageQuery implements MessageQueryInterface
 
         $messages = $this->get();
         $maxUid = $cursor?->maxUid ?? (int) $messages->max(fn (MessageInterface $message) => $message->uid());
-        $boundary = $cursor?->uid ?? ($this->ordering->direction === SortDirection::Ascending ? 0 : $maxUid + 1);
+        $boundary = $cursor?->uid ?? ($this->ordering->direction === ImapSortDirection::Ascending ? 0 : $maxUid + 1);
 
         $messages = $messages->filter(fn (MessageInterface $message) => $message->uid() <= $maxUid && (
-            $this->ordering->direction === SortDirection::Ascending ? $message->uid() > $boundary : $message->uid() < $boundary
+            $this->ordering->direction === ImapSortDirection::Ascending ? $message->uid() > $boundary : $message->uid() < $boundary
         ))->values();
 
         $selected = $messages->take($perPage);
@@ -281,10 +281,9 @@ class FakeMessageQuery implements MessageQueryInterface
             return $this->get()->find($id);
         }
 
-        return $this->messages()
-            ->sortBy(fn (FakeMessage $message) => $message->uid())
-            ->values()
-            ->get($id - 1);
+        $this->folder->select();
+
+        return $this->folder->getMessageBySequenceNumber($id);
     }
 
     /**

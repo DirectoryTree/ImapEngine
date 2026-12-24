@@ -2,7 +2,7 @@
 
 namespace DirectoryTree\ImapEngine;
 
-use DirectoryTree\Imap\Enums\SortDirection;
+use DirectoryTree\Imap\Enums\ImapSortDirection;
 
 class UidOrder
 {
@@ -10,6 +10,6 @@ class UidOrder
      * Constructor.
      */
     public function __construct(
-        public SortDirection $direction,
+        public ImapSortDirection $direction,
     ) {}
 }

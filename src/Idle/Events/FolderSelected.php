@@ -2,7 +2,7 @@
 
 namespace DirectoryTree\ImapEngine\Idle\Events;
 
-use DirectoryTree\Imap\Selection\Result;
+use DirectoryTree\Imap\SelectionResult;
 
 class FolderSelected implements EventInterface
 {
@@ -11,7 +11,7 @@ class FolderSelected implements EventInterface
      */
     public function __construct(
         protected string $folder,
-        protected Result $selection,
+        protected SelectionResult $selection,
     ) {}
 
     /**
@@ -33,7 +33,7 @@ class FolderSelected implements EventInterface
     /**
      * Get the result of selecting the folder.
      */
-    public function selection(): Result
+    public function selection(): SelectionResult
     {
         return $this->selection;
     }

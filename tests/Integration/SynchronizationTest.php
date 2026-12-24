@@ -10,10 +10,10 @@ beforeEach(function () {
 
     foreach (['CONDSTORE', 'QRESYNC', 'UIDPLUS'] as $capability) {
         if (getenv('MAILBOX_SERVER') === 'dovecot') {
-            expect($capabilities->supports($capability))->toBeTrue();
+            expect($capabilities->isSupported($capability))->toBeTrue();
         }
 
-        if (! $capabilities->supports($capability)) {
+        if (! $capabilities->isSupported($capability)) {
             test()->markTestSkipped("Server does not support {$capability}.");
         }
     }

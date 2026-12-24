@@ -1,6 +1,6 @@
 <?php
 
-use DirectoryTree\Imap\Selection\Result;
+use DirectoryTree\Imap\SelectionResult;
 use DirectoryTree\ImapEngine\Collections\MessageCollection;
 use DirectoryTree\ImapEngine\Testing\FakeFolder;
 use DirectoryTree\ImapEngine\Testing\FakeMailbox;
@@ -164,7 +164,7 @@ test('it returns stub quota values', function () {
 test('a fake folder can be examined without a mailbox', function () {
     $folder = new FakeFolder('INBOX');
 
-    expect($folder->examine())->toBeInstanceOf(Result::class);
+    expect($folder->examine())->toBeInstanceOf(SelectionResult::class);
 });
 
 test('fake examination invalidates the previous selection', function (string $path) {
@@ -175,7 +175,7 @@ test('fake examination invalidates the previous selection', function (string $pa
 
     $inbox->select();
     expect($mailbox->selected($inbox))->toBeTrue();
-    expect($examined->examine())->toBeInstanceOf(Result::class);
+    expect($examined->examine())->toBeInstanceOf(SelectionResult::class);
     expect($mailbox->selected($inbox))->toBeFalse();
     expect($mailbox->selected($examined))->toBeFalse();
 

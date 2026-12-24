@@ -2,7 +2,7 @@
 
 namespace DirectoryTree\ImapEngine;
 
-use DirectoryTree\Imap\Selection\Result;
+use DirectoryTree\Imap\SelectionResult;
 use Generator;
 
 trait TracksMessageArrivals
@@ -20,7 +20,7 @@ trait TracksMessageArrivals
     /**
      * Resume the previous cursor, or start after existing messages on a new selection.
      */
-    protected function resume(Result $selection): bool
+    protected function resume(SelectionResult $selection): bool
     {
         if ($this->nextUid !== null && $this->uidValidity === $selection->uidValidity()) {
             return true;
