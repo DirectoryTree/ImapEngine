@@ -519,7 +519,7 @@ class MessageQuery implements MessageQueryInterface
             ])->all();
         }
 
-        return $this->connection()->fetch($fetch, $uids->all())->mapWithKeys(function (UntaggedResponse $response) {
+        return $this->connection()->fetch($fetch, $uids->all())->reduce(function (array $messages, UntaggedResponse $response) {
             $data = $response->tokenAt(3);
 
             if (! $data instanceof ListData) {
@@ -541,18 +541,39 @@ class MessageQuery implements MessageQueryInterface
 
             $uid = $fields['UID']->value;
 
-            $size = $fields['RFC822.SIZE']->value ?? null;
-
-            return [
-                $uid => [
-                    'size' => $size ? (int) $size : null,
-                    'flags' => ($fields['FLAGS'] ?? null)?->values() ?? [],
-                    'head' => $fields['[HEADER]']->value ?? '',
-                    'body' => $fields['[TEXT]']->value ?? '',
-                    'bodystructure' => $fields['BODYSTRUCTURE'] ?? null,
-                ],
+            $messages[$uid] ??= [
+                'size' => null,
+                'flags' => [],
+                'head' => '',
+                'body' => '',
+                'bodystructure' => null,
             ];
-        })->all();
+
+            // Servers may send unsolicited responses for a message we're fetching, such as when
+            // another client changes its flags. Only update the fields that are present, so
+            // that these responses don't discard the data that was already received.
+            if (isset($fields['RFC822.SIZE'])) {
+                $messages[$uid]['size'] = (int) $fields['RFC822.SIZE']->value ?: null;
+            }
+
+            if (isset($fields['FLAGS'])) {
+                $messages[$uid]['flags'] = $fields['FLAGS']->values();
+            }
+
+            if (isset($fields['[HEADER]'])) {
+                $messages[$uid]['head'] = $fields['[HEADER]']->value ?? '';
+            }
+
+            if (isset($fields['[TEXT]'])) {
+                $messages[$uid]['body'] = $fields['[TEXT]']->value ?? '';
+            }
+
+            if (isset($fields['BODYSTRUCTURE'])) {
+                $messages[$uid]['bodystructure'] = $fields['BODYSTRUCTURE'];
+            }
+
+            return $messages;
+        }, []);
     }
 
     /**
