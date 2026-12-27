@@ -254,6 +254,27 @@ test('it retains the latest flags and modification sequence returned by STORE', 
     expect($message->parse())->toBe($parsed);
 });
 
+test('it applies flag changes locally only when STORE omits flags', function (string $update, array $expected): void {
+    $mailbox = Mailbox::make();
+    $mailbox->connect(ImapConnection::fake([
+        '* PREAUTH Ready', 'TAG1 OK SELECT completed',
+        $update, 'TAG2 OK STORE completed',
+    ]));
+
+    $message = new Message($mailbox->inbox(), new FetchedMessageData([
+        'UID' => 7,
+        'FLAGS' => ['\\Seen', '\\Flagged'],
+    ]));
+
+    $message->unmarkFlagged();
+
+    expect($message->flags())->toBe($expected);
+    expect($message->modSequence())->toBe(44);
+})->with([
+    'omitted flags' => ['* 1 FETCH (UID 7 MODSEQ (44))', ['\\Seen']],
+    'empty flags' => ['* 1 FETCH (UID 7 FLAGS () MODSEQ (44))', []],
+]);
+
 test('it can determine if two messages are the same', function () {
     $mailbox = Mailbox::make([
         'username' => 'foo',

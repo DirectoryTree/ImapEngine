@@ -182,11 +182,7 @@ class Message implements Arrayable, JsonSerializable, MessageInterface
 
         $result = $this->folder->connection()->store($this->uid(), $flag, mode: $operation, silent: false);
 
-        $receivedFlags = false;
-
-        foreach ($result->messages() as $data) {
-            $receivedFlags = $receivedFlags || $data->has('FLAGS');
-
+        if ($data = $result->messages()->first()) {
             $this->mergeData($data);
         }
 
@@ -194,14 +190,16 @@ class Message implements Arrayable, JsonSerializable, MessageInterface
             $this->folder->expunge($this->uid());
         }
 
-        if (! $receivedFlags) {
-            $flags = match ($operation) {
-                '+' => array_unique(array_merge($this->flags(), [$flag])),
-                '-' => array_diff($this->flags(), [$flag]),
-            };
-
-            $this->mergeData(new FetchedMessageData(['FLAGS' => $flags]));
+        if ($data?->has('FLAGS')) {
+            return;
         }
+
+        $flags = match ($operation) {
+            '+' => array_unique(array_merge($this->flags(), [$flag])),
+            '-' => array_diff($this->flags(), [$flag]),
+        };
+
+        $this->mergeData(new FetchedMessageData(['FLAGS' => $flags]));
     }
 
     /**
