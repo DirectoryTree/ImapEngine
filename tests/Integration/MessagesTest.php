@@ -1,6 +1,7 @@
 <?php
 
 use Carbon\Carbon;
+use DirectoryTree\Imap\Enums\ImapIdentifier;
 use DirectoryTree\ImapEngine\Connection\ImapQueryBuilder;
 use DirectoryTree\ImapEngine\DraftMessage;
 use DirectoryTree\ImapEngine\Folder;
@@ -233,6 +234,21 @@ test('find', function () {
     $message = $folder->messages()->find($uid);
 
     expect($message)->toBeInstanceOf(Message::class);
+});
+
+test('find returns null for a missing message sequence number', function (): void {
+    expect(folder()->messages()->find(1, ImapIdentifier::SequenceNumber))->toBeNull();
+});
+
+test('find resolves the current sequence number after an expunge', function (): void {
+    $query = folder()->messages();
+    $first = $query->append(new DraftMessage(from: 'foo@example.com', text: 'First'))->uid();
+    $second = $query->append(new DraftMessage(from: 'foo@example.com', text: 'Second'))->uid();
+
+    $query->destroy($first, expunge: true);
+
+    expect($query->findOrFail(1, ImapIdentifier::SequenceNumber)->uid())->toBe($second);
+    expect($query->find(2, ImapIdentifier::SequenceNumber))->toBeNull();
 });
 
 test('find or fail', function () {

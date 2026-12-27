@@ -5,16 +5,15 @@ namespace DirectoryTree\ImapEngine;
 use BackedEnum;
 use DateTimeInterface;
 use DirectoryTree\Imap\AppendResult;
-use DirectoryTree\Imap\Enums\ImapCommandName;
 use DirectoryTree\Imap\Enums\ImapIdentifier;
 use DirectoryTree\Imap\Enums\ImapSortDirection;
 use DirectoryTree\Imap\Exceptions\ImapCapabilityException;
-use DirectoryTree\Imap\Exceptions\ImapCommandException;
 use DirectoryTree\Imap\Fetch\ChangedSince;
 use DirectoryTree\Imap\FetchedMessageData;
 use DirectoryTree\Imap\FetchItemInterface;
 use DirectoryTree\Imap\FetchResult;
 use DirectoryTree\Imap\ImapSort;
+use DirectoryTree\Imap\Support\SequenceSet;
 use DirectoryTree\ImapEngine\Collections\MessageCollection;
 use DirectoryTree\ImapEngine\Connection\ImapQueryBuilder;
 use DirectoryTree\ImapEngine\Enums\ImapFlag;
@@ -24,6 +23,7 @@ use DirectoryTree\ImapEngine\Pagination\LengthAwarePaginator;
 use DirectoryTree\ImapEngine\Support\Enum;
 use DirectoryTree\ImapEngine\Support\FolderPath;
 use Illuminate\Pagination\Paginator;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\ItemNotFoundException;
 use Illuminate\Support\LazyCollection;
@@ -525,22 +525,21 @@ class MessageQuery implements MessageQueryInterface
     {
         $connection = $this->folder->connection(refresh: true);
 
+        if ($identifier === ImapIdentifier::SequenceNumber) {
+            if ($connection->capabilities()->isEnabled('UIDONLY')) {
+                throw new InvalidArgumentException('Message sequence numbers cannot be used after enabling UIDONLY.');
+            }
+
+            $result = $connection->search([SequenceSet::format($id)]);
+
+            return Arr::first($result->identifiers());
+        }
+
         // Fetching the requested attributes by UID also confirms the message exists.
-        if ($identifier === ImapIdentifier::Uid && ! empty($this->items)) {
+        if ($this->items) {
             return $id;
         }
 
-        try {
-            $messages = $connection->fetch($id, 'UID', identifier: $identifier)->messages();
-
-            return ($messages[0] ?? null)?->uid();
-        } catch (ImapCommandException $e) {
-            // Servers may reject a FETCH for a sequence number that no longer exists.
-            if ($e->command()->type() === ImapCommandName::Fetch) {
-                return null;
-            }
-
-            throw $e;
-        }
+        return $connection->fetch($id, 'UID')->messages()->first()?->uid();
     }
 }

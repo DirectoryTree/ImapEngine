@@ -172,25 +172,21 @@ test('find or fail refreshes the selected folder and throws when the requested u
     $connection->stream()->assertNotWritten('FETCH');
 });
 
-test('find resolves the uid from fetched attributes regardless of their order', function () {
-    $stream = new FakeStream;
-    $stream->open();
-    $stream->feed([
-        '* OK [CAPABILITY IMAP4rev1] Welcome to IMAP',
-        'TAG1 OK Logged in',
-        'TAG2 OK SELECT completed',
-        '* 1 FETCH (FLAGS (\\Seen) UID 42)',
-        'TAG3 OK FETCH completed',
+test('find resolves a sequence number before fetching attributes by uid', function (): void {
+    $connection = ImapConnection::fake([
+        '* PREAUTH [CAPABILITY IMAP4rev1] Ready', 'TAG1 OK SELECT completed',
+        '* SEARCH 42', 'TAG2 OK SEARCH completed',
+        '* 1 FETCH (FLAGS (\\Seen) UID 42)', 'TAG3 OK FETCH completed',
     ]);
-
     $mailbox = Mailbox::make();
-    $mailbox->connect(new ImapConnection($stream));
+    $mailbox->connect($connection);
 
-    $query = new MessageQuery(new Folder($mailbox, 'INBOX'), new ImapQueryBuilder);
-    $message = $query->find(1, ImapIdentifier::SequenceNumber);
+    $message = $mailbox->inbox()->messages()->with(MessageData::flags())->find(1, ImapIdentifier::SequenceNumber);
 
-    $stream->assertWritten('TAG3 FETCH 1 (UID)');
     expect($message->uid())->toBe(42);
+    expect($message->flags())->toBe(['\\Seen']);
+    $connection->stream()->assertWritten('TAG2 UID SEARCH 1');
+    $connection->stream()->assertWritten('TAG3 UID FETCH 42 (FLAGS)');
 });
 
 test('find uses the leading uid of a uidfetch response', function () {
@@ -215,20 +211,38 @@ test('find uses the leading uid of a uidfetch response', function () {
 
     expect(fn () => $query->find(1, ImapIdentifier::SequenceNumber))
         ->toThrow(InvalidArgumentException::class, 'Message sequence numbers cannot be used after enabling UIDONLY.');
-    $connection->stream()->assertNotWritten('FETCH 1');
+    $connection->stream()->assertNotWritten('UID SEARCH');
 });
 
-test('find returns null when the server rejects a missing sequence number', function () {
+test('find returns null when no message matches the sequence number', function (): void {
     $connection = ImapConnection::fake([
-        '* PREAUTH Ready', 'TAG1 OK SELECT completed',
-        'TAG2 BAD Invalid message sequence number',
+        '* PREAUTH [CAPABILITY IMAP4rev1] Ready', 'TAG1 OK SELECT completed',
+        '* SEARCH', 'TAG2 OK SEARCH completed',
     ]);
     $mailbox = Mailbox::make();
     $mailbox->connect($connection);
 
     expect($mailbox->inbox()->messages()->find(5, ImapIdentifier::SequenceNumber))->toBeNull();
-    $connection->stream()->assertWritten('TAG2 FETCH 5 (UID)');
+    $connection->stream()->assertWritten('TAG2 UID SEARCH 5');
+    $connection->stream()->assertNotWritten('FETCH');
 });
+
+test('sequence number lookups propagate search failures', function (string $method, string $response): void {
+    $connection = ImapConnection::fake([
+        '* PREAUTH [CAPABILITY IMAP4rev1] Ready', 'TAG1 OK SELECT completed',
+        $response,
+    ]);
+    $mailbox = Mailbox::make();
+    $mailbox->connect($connection);
+    $query = $mailbox->inbox()->messages();
+
+    expect(fn (): ?MessageInterface => $query->{$method}(5, ImapIdentifier::SequenceNumber))
+        ->toThrow(ImapCommandException::class, $response);
+    $connection->stream()->assertWritten('TAG2 UID SEARCH 5');
+})->with([
+    ['find', 'TAG2 NO [UNAVAILABLE] Mailbox temporarily unavailable'],
+    ['findOrFail', 'TAG2 BAD Invalid message sequence number'],
+]);
 
 test('find propagates a failed uid fetch', function () {
     $connection = ImapConnection::fake([
