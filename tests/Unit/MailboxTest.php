@@ -239,7 +239,7 @@ test('reconnect preserves the mailbox and its folders while updating only the pa
     $reconnected = new FakeStream;
     $reconnected->feed([
         '* OK [CAPABILITY IMAP4rev1] Ready',
-        'TAG1 OK Logged in',
+        'TAG1 OK [CAPABILITY IMAP4rev1] Logged in',
         'TAG2 OK Selected',
         '* SEARCH',
         'TAG3 OK SEARCH completed',
@@ -523,7 +523,7 @@ test('folders', function () {
 
 test('inbox queries connect only when executed and skip the folder lookup', function () {
     $connection = ImapConnection::fake([
-        '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK LOGIN completed',
+        '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK [CAPABILITY IMAP4rev1] LOGIN completed',
         'TAG2 OK SELECT completed',
         '* SEARCH 3 5', 'TAG3 OK SEARCH completed',
     ]);

@@ -13,6 +13,7 @@ use DirectoryTree\Imap\FetchedMessageData;
 use DirectoryTree\Imap\FetchItemInterface;
 use DirectoryTree\Imap\FetchResult;
 use DirectoryTree\Imap\ImapSort;
+use DirectoryTree\Imap\SearchResult;
 use DirectoryTree\Imap\Support\SequenceSet;
 use DirectoryTree\ImapEngine\Collections\MessageCollection;
 use DirectoryTree\ImapEngine\Connection\ImapQueryBuilder;
@@ -51,7 +52,9 @@ class MessageQuery implements MessageQueryInterface
      */
     public function count(): int
     {
-        return $this->search()->count();
+        $result = $this->search(return: ['COUNT']);
+
+        return $result->count() ?? iterator_count($result->identifiers());
     }
 
     /**
@@ -217,7 +220,7 @@ class MessageQuery implements MessageQueryInterface
 
         $query = (clone $this)->uid($from, $to);
 
-        $uids = $query->order($query->search());
+        $uids = $query->order($query->matchingUids());
 
         $selected = $uids->take($perPage);
 
@@ -265,7 +268,7 @@ class MessageQuery implements MessageQueryInterface
      */
     public function flag(BackedEnum|string $flag, string $operation, bool $expunge = false): int
     {
-        $uids = $this->search()->all();
+        $uids = $this->search()->identifiers()->all();
 
         if (empty($uids)) {
             return 0;
@@ -321,7 +324,7 @@ class MessageQuery implements MessageQueryInterface
      */
     public function move(string $folder, bool $expunge = false): int
     {
-        $uids = $this->search()->all();
+        $uids = $this->search()->identifiers()->all();
 
         if (empty($uids)) {
             return 0;
@@ -351,7 +354,7 @@ class MessageQuery implements MessageQueryInterface
      */
     public function copy(string $folder): int
     {
-        $uids = $this->search()->all();
+        $uids = $this->search()->identifiers()->all();
 
         if (empty($uids)) {
             return 0;
@@ -479,16 +482,20 @@ class MessageQuery implements MessageQueryInterface
      */
     protected function matchingUids(): Collection
     {
-        return match (true) {
+        $result = match (true) {
             $this->ordering instanceof UidOrder => $this->search(),
-            $this->ordering instanceof ImapSort => $this->sort($this->ordering),
+            $this->ordering instanceof ImapSort => $this->sort(),
         };
+
+        return collect($result->identifiers());
     }
 
     /**
      * Execute an IMAP search request.
+     *
+     * @param  list<string>  $return
      */
-    protected function search(): Collection
+    protected function search(array $return = []): SearchResult
     {
         $compiled = $this->compile();
 
@@ -499,23 +506,25 @@ class MessageQuery implements MessageQueryInterface
             $charset = null;
         }
 
-        $result = $this->folder->connection(refresh: true)->search($criteria, $charset);
+        $connection = $this->folder->connection(refresh: true);
 
-        return collect($result->identifiers());
+        if ($return && ! $connection->capabilities()->isSupported('ESEARCH')) {
+            $return = [];
+        }
+
+        return $connection->search($criteria, $charset, return: $return);
     }
 
     /**
      * Execute an IMAP UID SORT request using RFC 5256.
      */
-    protected function sort(ImapSort $sort): Collection
+    protected function sort(): SearchResult
     {
         $this->folder->mailbox()->capabilities()->require('SORT');
 
         $criteria = $this->compile()->criteria();
 
-        $result = $this->folder->connection(refresh: true)->sort($sort, $criteria);
-
-        return collect($result->identifiers());
+        return $this->folder->connection(refresh: true)->sort($this->ordering, $criteria);
     }
 
     /**

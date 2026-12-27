@@ -532,7 +532,7 @@ test('examining a folder invalidates the previous writable selection', function 
     $stream = new FakeStream;
     $stream->feed([
         '* OK [CAPABILITY IMAP4rev1] Ready',
-        'TAG1 OK Logged in',
+        'TAG1 OK [CAPABILITY IMAP4rev1] Logged in',
         '* OK [UIDVALIDITY 100] Valid',
         'TAG2 OK [READ-WRITE] SELECT completed',
         '* OK [UIDVALIDITY 200] Valid',

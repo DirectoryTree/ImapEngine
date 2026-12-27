@@ -30,12 +30,57 @@ function query(?Mailbox $mailbox = null): MessageQuery
     );
 }
 
+test('count and existence checks request only the number of matches when supported', function (string $capabilities): void {
+    $connection = ImapConnection::fake([
+        "* PREAUTH [CAPABILITY {$capabilities}] Ready",
+        'TAG1 OK SELECT completed',
+        '* ESEARCH (TAG "TAG2") UID COUNT 1000000', 'TAG2 OK SEARCH completed',
+        'TAG3 OK NOOP completed',
+        '* ESEARCH (TAG "TAG4") UID COUNT 1', 'TAG4 OK SEARCH completed',
+        'TAG5 OK NOOP completed',
+        '* ESEARCH (TAG "TAG6") UID COUNT 0', 'TAG6 OK SEARCH completed',
+    ]);
+    $mailbox = Mailbox::make();
+    $mailbox->connect($connection);
+
+    $query = $mailbox->inbox()->messages()->unseen()->with(MessageData::text())->limit(1);
+
+    expect($query->count())->toBe(1000000);
+    expect($query->exists())->toBeTrue();
+    expect($query->doesntExist())->toBeTrue();
+
+    $connection->stream()->assertWritten('TAG2 UID SEARCH RETURN (COUNT) UNSEEN');
+    $connection->stream()->assertWritten('TAG4 UID SEARCH RETURN (COUNT) UNSEEN');
+    $connection->stream()->assertWritten('TAG6 UID SEARCH RETURN (COUNT) UNSEEN');
+    $connection->stream()->assertNotWritten('FETCH');
+})->with(['IMAP4rev1 ESEARCH', 'IMAP4rev2']);
+
+test('counting leaves the same query ready to retrieve matching uids', function (): void {
+    $connection = ImapConnection::fake([
+        '* PREAUTH [CAPABILITY IMAP4rev1 ESEARCH] Ready',
+        'TAG1 OK SELECT completed',
+        '* ESEARCH (TAG "TAG2") UID COUNT 2', 'TAG2 OK SEARCH completed',
+        'TAG3 OK NOOP completed',
+        '* SEARCH 7 12', 'TAG4 OK SEARCH completed',
+    ]);
+    $mailbox = Mailbox::make();
+    $mailbox->connect($connection);
+
+    $query = $mailbox->inbox()->messages()->unseen();
+
+    expect($query->count())->toBe(2);
+    expect($query->uids()->all())->toBe([12, 7]);
+
+    $connection->stream()->assertWritten('TAG2 UID SEARCH RETURN (COUNT) UNSEEN');
+    $connection->stream()->assertWritten('TAG4 UID SEARCH UNSEEN');
+});
+
 test('existence checks use the current search criteria', function (string $response, bool $exists) {
     $stream = new FakeStream;
     $stream->open();
     $stream->feed([
         '* OK [CAPABILITY IMAP4rev1] Welcome to IMAP',
-        'TAG1 OK Logged in',
+        'TAG1 OK [CAPABILITY IMAP4rev1] Logged in',
         'TAG2 OK SELECT completed',
         $response,
         'TAG3 OK SEARCH completed',
@@ -409,10 +454,10 @@ test('search and sort use custom query compilation', function () {
         '* OK [CAPABILITY IMAP4rev1] Welcome to IMAP',
         'TAG1 OK Logged in',
         'TAG2 OK SELECT completed',
-        '* SEARCH',
-        'TAG3 OK SEARCH completed',
         '* CAPABILITY IMAP4rev1 SORT',
-        'TAG4 OK CAPABILITY completed',
+        'TAG3 OK CAPABILITY completed',
+        '* SEARCH',
+        'TAG4 OK SEARCH completed',
         'TAG5 OK NOOP completed',
         '* SORT',
         'TAG6 OK SORT completed',
@@ -435,7 +480,7 @@ test('search and sort use custom query compilation', function () {
     $query->where(fn (ImapQueryBuilder $nested) => $nested->seen())->count();
     $query->sortBy('date')->get();
 
-    $stream->assertWritten("TAG3 UID SEARCH SEEN UNSEEN UNSEEN\r\n");
+    $stream->assertWritten("TAG4 UID SEARCH SEEN UNSEEN UNSEEN\r\n");
     $stream->assertWritten("TAG6 UID SORT (DATE) UTF-8 SEEN UNSEEN UNSEEN\r\n");
 });
 
@@ -1095,19 +1140,16 @@ test('search and sort keep quoted header names separate from literal values', fu
 });
 
 test('search preserves literal values inside nested criteria', function (string $subject, string $charset) {
-    $tag = $charset ? 'TAG4' : 'TAG3';
-
     $stream = new FakeStream;
     $stream->open();
     $stream->feed([
         '* OK [CAPABILITY IMAP4rev1] Welcome to IMAP',
-        'TAG1 OK Logged in',
-        ...($charset ? ['* CAPABILITY IMAP4rev1', 'TAG2 OK CAPABILITY completed'] : []),
-        ($charset ? 'TAG3' : 'TAG2').' OK SELECT completed',
+        'TAG1 OK [CAPABILITY IMAP4rev1] Logged in',
+        'TAG2 OK SELECT completed',
         '+ Ready for literal data',
         '+ Ready for literal data',
         '* SEARCH 1',
-        "{$tag} OK SEARCH completed",
+        'TAG3 OK SEARCH completed',
     ]);
 
     $mailbox = Mailbox::make();
@@ -1121,7 +1163,7 @@ test('search preserves literal values inside nested criteria', function (string 
     expect($query->toImap())->toBe("OR (BODY {12}\r\nfirst\nsecond) (SUBJECT {10}\r\n{$subject}) HEADER MESSAGE-ID \"0\"");
     expect($query->count())->toBe(1);
 
-    $stream->assertWritten("{$tag} UID SEARCH {$charset}OR (BODY {12}\r\n");
+    $stream->assertWritten("TAG3 UID SEARCH {$charset}OR (BODY {12}\r\n");
     $stream->assertWritten("first\nsecond) (SUBJECT {10}\r\n");
     $stream->assertWritten("{$subject}) HEADER MESSAGE-ID \"0\"\r\n");
 })->with([
@@ -1156,7 +1198,7 @@ test('an unconstrained search defaults to all messages without modifying the que
     $stream->open();
     $stream->feed([
         '* OK [CAPABILITY IMAP4rev1] Welcome to IMAP',
-        'TAG1 OK Logged in',
+        'TAG1 OK [CAPABILITY IMAP4rev1] Logged in',
         'TAG2 OK SELECT completed',
         '* SEARCH 1 2',
         'TAG3 OK SEARCH completed',
@@ -1753,7 +1795,7 @@ test('chunk sorts the search results only once', function (string $order) {
     {
         public Collection $identifiers;
 
-        protected function search(): Collection
+        protected function matchingUids(): Collection
         {
             return $this->identifiers;
         }
