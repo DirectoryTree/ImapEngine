@@ -140,11 +140,9 @@ class FakeMessage implements MessageInterface
      */
     public function with(FetchItemInterface $item, mixed $value): static
     {
-        $value = match ($item) {
-            Attribute::Flags => Enum::values($value),
-            Attribute::ModSequence => is_null($value) ? null : (array) $value,
-            default => $value,
-        };
+        if ($item === Attribute::Flags) {
+            $value = Enum::values($value);
+        }
 
         $this->mergeData([$item->key() => $value]);
 
