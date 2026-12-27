@@ -54,9 +54,10 @@ test('fake messages expose configured fetch items on queries and synchronization
     $section = MessageData::section('1.2');
 
     $folder = new FakeFolder('INBOX', messages: new MessageCollection([
-        (new FakeMessage(7, modSequence: 43))
+        FakeMessage::make(7)
+            ->withModSequence(43)
             ->with($preview, 'cdef')
-            ->with($section, null),
+            ->withBodyPart('1.2', null),
     ]));
     FakeMailbox::make(folders: [$folder], capabilities: ['CONDSTORE']);
 
@@ -70,6 +71,30 @@ test('fake messages expose configured fetch items on queries and synchronization
         expect($data->get($section, 'missing'))->toBeNull();
         expect($data->has(MessageData::bodyStructure()))->toBeFalse();
     }
+});
+
+test('fake queries and synchronization read the same updated message contents', function (): void {
+    $message = FakeMessage::make(7)
+        ->withHeaders('Subject: Monday')
+        ->withBody('Meeting at noon')
+        ->withModSequence(42);
+
+    $folder = new FakeFolder('INBOX', messages: new MessageCollection([$message]));
+    FakeMailbox::make(folders: [$folder], capabilities: ['CONDSTORE']);
+
+    $query = $folder->messages()->only(MessageData::headers(), MessageData::text());
+
+    expect($query->firstOrFail()->subject())->toBe('Monday');
+
+    $message->withHeaders('Subject: Tuesday')->withModSequence(43);
+
+    $changed = collect($query->changesSince(42, 7)->messages())->sole();
+
+    expect($query->firstOrFail()->subject())->toBe('Tuesday');
+    expect($changed->head())->toBe('Subject: Tuesday');
+    expect($changed->body())->toBe('Meeting at noon');
+    expect($changed->modSequence())->toBe(43);
+    expect($changed->has(MessageData::flags()))->toBeFalse();
 });
 
 test('it returns UIDs in the requested order and page', function () {
@@ -127,9 +152,9 @@ test('it orders messages by uid', function () {
 
 test('cloned queries keep their own filters and sort criteria', function () {
     $folder = new FakeFolder('INBOX', messages: new MessageCollection([
-        new FakeMessage(1, size: 100),
-        new FakeMessage(2, size: 100),
-        new FakeMessage(3, size: 50),
+        FakeMessage::make(1)->withSize(100),
+        FakeMessage::make(2)->withSize(100),
+        FakeMessage::make(3)->withSize(50),
     ]));
 
     $base = $folder->messages()->sortBy('size');
@@ -143,8 +168,8 @@ test('cloned queries keep their own filters and sort criteria', function () {
 
 test('it applies server sort criteria', function () {
     $folder = new FakeFolder('INBOX', messages: new MessageCollection([
-        new FakeMessage(1, contents: "Subject: Zebra\r\n\r\n"),
-        new FakeMessage(2, contents: "Subject: Apple\r\n\r\n"),
+        FakeMessage::make(1)->withHeaders('Subject: Zebra'),
+        FakeMessage::make(2)->withHeaders('Subject: Apple'),
     ]));
 
     $query = new FakeMessageQuery($folder);
@@ -160,9 +185,9 @@ test('it applies server sort criteria', function () {
 
 test('it sorts by the first recipient and treats a missing header as empty', function (string $header): void {
     $folder = new FakeFolder('INBOX', messages: new MessageCollection([
-        new FakeMessage(1, contents: "{$header}: zoe@example.com, amy@example.com\r\n\r\n"),
-        new FakeMessage(2, contents: "Subject: No recipients\r\n\r\n"),
-        new FakeMessage(3, contents: "{$header}: ben@example.com\r\n\r\n"),
+        FakeMessage::make(1)->withHeaders("{$header}: zoe@example.com, amy@example.com"),
+        FakeMessage::make(2)->withHeaders('Subject: No recipients'),
+        FakeMessage::make(3)->withHeaders("{$header}: ben@example.com"),
     ]));
 
     expect($folder->messages()->sortBy($header)->uids()->all())->toBe([2, 3, 1])
@@ -236,6 +261,19 @@ test('it auto-increments uid when appending messages', function () {
     expect($result3->uid())->toBe(3);
 
     expect($query->count())->toBe(3);
+});
+
+test('appending a raw message preserves its headers, body and flags', function (): void {
+    $folder = new FakeFolder('INBOX');
+    $raw = "Subject: Monday\r\n\r\nMeeting at noon\r\n\r\nBring notes.";
+
+    $result = $folder->messages()->append($raw, ImapFlag::Seen);
+    $message = $folder->messages()->findOrFail($result->uid());
+
+    expect($message->subject())->toBe('Monday');
+    expect($message->text())->toBe("Meeting at noon\r\n\r\nBring notes.");
+    expect($message->isSeen())->toBeTrue();
+    expect((string) $message)->toBe($raw);
 });
 
 test('appending a message stores its flags as strings', function (mixed $flags, array $expected): void {
@@ -377,11 +415,11 @@ test('it can destroy multiple messages', function () {
 
 test('each breaks when callback returns false', function () {
     $folder = new FakeFolder('INBOX', messages: new MessageCollection([
-        new FakeMessage(1, [], 'Message 1'),
-        new FakeMessage(2, [], 'Message 2'),
-        new FakeMessage(3, [], 'Message 3'),
-        new FakeMessage(4, [], 'Message 4'),
-        new FakeMessage(5, [], 'Message 5'),
+        FakeMessage::make(1)->withBody('Message 1'),
+        FakeMessage::make(2)->withBody('Message 2'),
+        FakeMessage::make(3)->withBody('Message 3'),
+        FakeMessage::make(4)->withBody('Message 4'),
+        FakeMessage::make(5)->withBody('Message 5'),
     ]));
 
     $query = new FakeMessageQuery($folder);
@@ -440,11 +478,11 @@ test('each skips earlier chunks and restarts the index within each chunk', funct
 
 test('chunk breaks when callback returns false', function () {
     $folder = new FakeFolder('INBOX', messages: new MessageCollection([
-        new FakeMessage(1, [], 'Message 1'),
-        new FakeMessage(2, [], 'Message 2'),
-        new FakeMessage(3, [], 'Message 3'),
-        new FakeMessage(4, [], 'Message 4'),
-        new FakeMessage(5, [], 'Message 5'),
+        FakeMessage::make(1)->withBody('Message 1'),
+        FakeMessage::make(2)->withBody('Message 2'),
+        FakeMessage::make(3)->withBody('Message 3'),
+        FakeMessage::make(4)->withBody('Message 4'),
+        FakeMessage::make(5)->withBody('Message 5'),
     ]));
 
     $query = new FakeMessageQuery($folder);
@@ -465,9 +503,9 @@ test('chunk breaks when callback returns false', function () {
 
 test('each processes all messages when callback never returns false', function () {
     $folder = new FakeFolder('INBOX', messages: new MessageCollection([
-        new FakeMessage(1, [], 'Message 1'),
-        new FakeMessage(2, [], 'Message 2'),
-        new FakeMessage(3, [], 'Message 3'),
+        FakeMessage::make(1)->withBody('Message 1'),
+        FakeMessage::make(2)->withBody('Message 2'),
+        FakeMessage::make(3)->withBody('Message 3'),
     ]));
 
     $query = new FakeMessageQuery($folder);
@@ -484,11 +522,11 @@ test('each processes all messages when callback never returns false', function (
 
 test('chunk processes all chunks when callback never returns false', function () {
     $folder = new FakeFolder('INBOX', messages: new MessageCollection([
-        new FakeMessage(1, [], 'Message 1'),
-        new FakeMessage(2, [], 'Message 2'),
-        new FakeMessage(3, [], 'Message 3'),
-        new FakeMessage(4, [], 'Message 4'),
-        new FakeMessage(5, [], 'Message 5'),
+        FakeMessage::make(1)->withBody('Message 1'),
+        FakeMessage::make(2)->withBody('Message 2'),
+        FakeMessage::make(3)->withBody('Message 3'),
+        FakeMessage::make(4)->withBody('Message 4'),
+        FakeMessage::make(5)->withBody('Message 5'),
     ]));
 
     $query = new FakeMessageQuery($folder);
@@ -578,13 +616,11 @@ test('fake synchronization returns only the configured fetch items', function ()
     );
 
     $folder = new FakeFolder('INBOX', messages: new MessageCollection([
-        new FakeMessage(
-            7,
-            flags: ['\\Seen'],
-            size: 123,
-            bodyStructure: $bodyStructure,
-            modSequence: 43,
-        ),
+        FakeMessage::make(7)
+            ->withFlags([ImapFlag::Seen])
+            ->withSize(123)
+            ->withBodyStructure($bodyStructure)
+            ->withModSequence(43),
     ]));
 
     FakeMailbox::make(folders: [$folder], capabilities: ['CONDSTORE']);

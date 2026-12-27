@@ -23,7 +23,6 @@ use DirectoryTree\ImapEngine\Pagination\Cursor;
 use DirectoryTree\ImapEngine\Pagination\CursorPaginator;
 use DirectoryTree\ImapEngine\Pagination\LengthAwarePaginator;
 use DirectoryTree\ImapEngine\QueriesMessages;
-use DirectoryTree\ImapEngine\Support\Enum;
 use DirectoryTree\ImapEngine\UidOrder;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
@@ -143,7 +142,7 @@ class FakeMessageQuery implements MessageQueryInterface
         $uid = $this->folder->nextUid();
 
         $this->folder->addMessage(
-            new FakeMessage($uid, (array) Enum::values($flags), $message)
+            FakeMessage::fromRaw($uid, $message)->withFlags(Arr::wrap($flags))
         );
 
         return new AppendResult(uid: $uid);

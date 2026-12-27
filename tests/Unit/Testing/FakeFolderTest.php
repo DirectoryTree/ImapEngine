@@ -132,9 +132,9 @@ test('it can set delimiter', function () {
 
 test('it can query messages from a fake mailbox folder', function () {
     $folder = new FakeFolder('inbox', ['\\HasNoChildren'], new MessageCollection([
-        new FakeMessage(1, [''], 'Message 1'),
-        new FakeMessage(2, [''], 'Message 2'),
-        new FakeMessage(3, ['\\Seen'], 'Message 3'),
+        FakeMessage::make(1)->withBody('Message 1'),
+        FakeMessage::make(2)->withBody('Message 2'),
+        FakeMessage::make(3)->withFlags(['\\Seen'])->withBody('Message 3'),
     ]));
 
     // These should all have the same count because

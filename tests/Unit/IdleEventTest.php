@@ -124,7 +124,7 @@ test('vanished events distinguish earlier changes from live changes', function (
 
 test('fake folders let selection callbacks query configured messages without supplying events', function () {
     $folder = new FakeFolder('INBOX', messages: new MessageCollection([
-        $first = new FakeMessage(7, flags: ['\\Seen']),
+        $first = FakeMessage::make(7)->withFlags(['\\Seen']),
         $second = new FakeMessage(8),
     ]));
     $received = [];
@@ -145,7 +145,7 @@ test('fake folders let selection callbacks query configured messages without sup
 });
 
 test('fake folder event callbacks can query messages explicitly', function () {
-    $message = new FakeMessage(7, flags: ['\\Seen']);
+    $message = FakeMessage::make(7)->withFlags(['\\Seen']);
     $event = new MessagesExist('INBOX', new UntaggedResponse([
         new Atom('*'), new Number('10'), new Atom('EXISTS'),
     ]));

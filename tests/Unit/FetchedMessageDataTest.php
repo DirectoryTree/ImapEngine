@@ -37,6 +37,21 @@ test('it creates a message from fetch response data', function () {
     expect($message->body())->toBe('Hello world');
 });
 
+test('real and fake messages preserve body bytes when assembling MIME contents', function (string $headers, string $body, string $expected): void {
+    $fake = FakeMessage::make(7)->withHeaders($headers)->withBody($body);
+    $message = new Message(new Folder(new Mailbox, 'INBOX'), $fake->data());
+
+    foreach ([$message, $fake] as $source) {
+        expect((string) $source)->toBe($expected);
+        expect($source->text())->toBe($body);
+    }
+})->with([
+    'header-like text' => ['', 'Subject: body', "\r\nSubject: body"],
+    'zero' => ['Subject: Monday', '0', "Subject: Monday\r\n\r\n0"],
+    'leading spaces' => ["Subject: Monday\r\n\r\n", '  Text', "Subject: Monday\r\n\r\n  Text"],
+    'leading blank line' => ["Subject: Monday\n\n", "\nText", "Subject: Monday\n\n\nText"],
+]);
+
 test('it preserves standard and extension attributes without dedicated properties', function () {
     $stream = new FakeStream;
     $stream->open();
@@ -171,7 +186,7 @@ test('body structure is fetched lazily and cached on the message', function (): 
 
 test('an empty body structure has no parsed parts on real or fake messages', function (): void {
     $data = parseBodyStructureResponse('* 1 FETCH (UID 7 BODYSTRUCTURE ())');
-    $fake = new FakeMessage(7, bodyStructure: $data);
+    $fake = FakeMessage::make(7)->withBodyStructure($data);
     $message = new Message(new Folder(new Mailbox, 'INBOX'), $fake->data());
 
     expect($fake->data()->bodyStructure())->toBe($data);

@@ -11,6 +11,7 @@ use DirectoryTree\Imap\FetchedMessageData;
 use DirectoryTree\ImapEngine\Support\BodyPartDecoder;
 use DirectoryTree\ImapEngine\Support\Enum;
 use DirectoryTree\ImapEngine\Support\FolderPath;
+use DirectoryTree\ImapEngine\Support\MimeMessage;
 use Illuminate\Contracts\Support\Arrayable;
 use InvalidArgumentException;
 use JsonSerializable;
@@ -519,10 +520,7 @@ class Message implements Arrayable, JsonSerializable, MessageInterface
      */
     public function __toString(): string
     {
-        return implode("\r\n\r\n", array_filter([
-            rtrim($this->head()),
-            ltrim($this->body()),
-        ]));
+        return MimeMessage::fromData($this->data);
     }
 
     /**
