@@ -580,11 +580,27 @@ test('fetch items can be added and removed', function () {
     $mailbox->connect(new ImapConnection($stream));
 
     query($mailbox)
-        ->with(MessageData::flags(), MessageData::size())
-        ->without(MessageData::flags())
+        ->with(MessageData::flags(), MessageData::size(), MessageData::headers())
+        ->without(MessageData::flags(), MessageData::section('header'))
         ->get();
 
     $stream->assertWritten('TAG4 UID FETCH 1 (RFC822.SIZE)');
+});
+
+test('equivalent fetch items use the last requested options', function (): void {
+    $connection = ImapConnection::fake([
+        '* PREAUTH Ready', 'TAG1 OK SELECT completed',
+        '* 1 FETCH (UID 7 BODY[HEADER] "Subject: Hello")', 'TAG2 OK FETCH completed',
+    ]);
+    $mailbox = Mailbox::make();
+    $mailbox->connect($connection);
+
+    query($mailbox)
+        ->with(MessageData::section('header')->markAsRead())
+        ->with(MessageData::headers())
+        ->findOrFail(7);
+
+    $connection->stream()->assertWritten('TAG2 UID FETCH 7 (BODY.PEEK[HEADER])');
 });
 
 test('fetch items can be replaced', function () {

@@ -7,6 +7,7 @@ use DirectoryTree\Imap\Enums\ImapSortKey;
 use DirectoryTree\Imap\FetchItemInterface;
 use DirectoryTree\Imap\ImapSort;
 use DirectoryTree\Imap\ImapSortCriterion;
+use DirectoryTree\Imap\Support\FetchItemKey;
 use DirectoryTree\ImapEngine\Collections\MessageCollection;
 use DirectoryTree\ImapEngine\Connection\CompiledSearch;
 use DirectoryTree\ImapEngine\Connection\ImapQueryBuilder;
@@ -143,7 +144,7 @@ trait QueriesMessages
     public function with(FetchItemInterface ...$items): static
     {
         foreach ($items as $item) {
-            $this->items[$item->key()] = $item;
+            $this->items[FetchItemKey::normalize($item)] = $item;
         }
 
         return $this;
@@ -155,7 +156,7 @@ trait QueriesMessages
     public function without(FetchItemInterface ...$items): static
     {
         foreach ($items as $item) {
-            unset($this->items[$item->key()]);
+            unset($this->items[FetchItemKey::normalize($item)]);
         }
 
         return $this;
