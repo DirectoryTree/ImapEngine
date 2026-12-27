@@ -519,7 +519,9 @@ class MessageQuery implements MessageQueryInterface
             ])->all();
         }
 
-        return $this->connection()->fetch($fetch, $uids->all())->reduce(function (array $messages, UntaggedResponse $response) {
+        $messages = [];
+
+        foreach ($this->connection()->fetch($fetch, $uids->all()) as $response) {
             $data = $response->tokenAt(3);
 
             if (! $data instanceof ListData) {
@@ -571,9 +573,9 @@ class MessageQuery implements MessageQueryInterface
             if (isset($fields['BODYSTRUCTURE'])) {
                 $messages[$uid]['bodystructure'] = $fields['BODYSTRUCTURE'];
             }
+        }
 
-            return $messages;
-        }, []);
+        return $messages;
     }
 
     /**
