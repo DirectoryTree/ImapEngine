@@ -11,7 +11,7 @@ class FolderRepository implements FolderRepositoryInterface
     /**
      * The data items to include in the folder LIST request.
      *
-     * @var array<string, FolderDataItemInterface>
+     * @var array<string, string>
      */
     protected array $dataItems = [];
 
@@ -25,10 +25,10 @@ class FolderRepository implements FolderRepositoryInterface
     /**
      * {@inheritDoc}
      */
-    public function with(FolderDataItemInterface ...$items): static
+    public function with(FolderData ...$items): static
     {
         foreach ($items as $item) {
-            $this->dataItems[$item->key()] = $item;
+            $this->dataItems[$item->value] = $item->value;
         }
 
         return $this;
@@ -75,16 +75,10 @@ class FolderRepository implements FolderRepositoryInterface
      */
     public function get(?string $match = '*', ?string $reference = ''): FolderCollection
     {
-        $return = array_map(function (FolderDataItemInterface $item) {
-            $this->mailbox->capabilities()->require($item->capability());
-
-            return $item->toImap();
-        }, $this->dataItems);
-
         $responses = $this->mailbox->connection()->list(
             FolderPath::encode($this->mailbox, $reference ?? ''),
             FolderPath::encode($this->mailbox, $match ?? '*'),
-            return: $return,
+            return: $this->dataItems,
         );
 
         return collect($responses->untagged('LIST'))->map(

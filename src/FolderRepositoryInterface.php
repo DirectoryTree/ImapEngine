@@ -9,7 +9,7 @@ interface FolderRepositoryInterface
     /**
      * Add items to the folder LIST request.
      */
-    public function with(FolderDataItemInterface ...$items): static;
+    public function with(FolderData ...$items): static;
 
     /**
      * Find a folder.

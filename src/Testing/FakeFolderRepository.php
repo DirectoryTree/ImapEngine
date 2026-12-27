@@ -3,7 +3,7 @@
 namespace DirectoryTree\ImapEngine\Testing;
 
 use DirectoryTree\ImapEngine\Collections\FolderCollection;
-use DirectoryTree\ImapEngine\FolderDataItemInterface;
+use DirectoryTree\ImapEngine\FolderData;
 use DirectoryTree\ImapEngine\FolderInterface;
 use DirectoryTree\ImapEngine\FolderRepositoryInterface;
 use DirectoryTree\ImapEngine\MailboxInterface;
@@ -12,13 +12,6 @@ use Illuminate\Support\ItemNotFoundException;
 
 class FakeFolderRepository implements FolderRepositoryInterface
 {
-    /**
-     * The requested folder data items.
-     *
-     * @var array<string, FolderDataItemInterface>
-     */
-    protected array $dataItems = [];
-
     /**
      * Constructor.
      */
@@ -30,12 +23,8 @@ class FakeFolderRepository implements FolderRepositoryInterface
     /**
      * {@inheritDoc}
      */
-    public function with(FolderDataItemInterface ...$items): static
+    public function with(FolderData ...$items): static
     {
-        foreach ($items as $item) {
-            $this->dataItems[$item->key()] = $item;
-        }
-
         return $this;
     }
 

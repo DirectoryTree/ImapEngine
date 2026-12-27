@@ -60,32 +60,23 @@ test('a wildcard listing decodes folder names using the session encoding', funct
     'literal ampersand' => ['IMAP4rev2', '&AMk-', '&AMk-'],
 ]);
 
-test('it requests special-use attributes when supported', function () {
-    $stream = new FakeStream;
-    $stream->feed([
-        '* OK [CAPABILITY IMAP4rev1] Welcome to IMAP',
-        'TAG1 OK Logged in',
-        '* CAPABILITY IMAP4rev1 LIST-EXTENDED SPECIAL-USE',
-        'TAG2 OK CAPABILITY completed',
+test('it requests each folder data item only once', function (): void {
+    $connection = ImapConnection::fake([
+        '* PREAUTH [CAPABILITY IMAP4rev1 LIST-EXTENDED SPECIAL-USE] Ready',
         '* LIST (\\sent \\HasNoChildren) "/" "Outgoing"',
-        'TAG3 OK LIST completed',
+        'TAG1 OK LIST completed',
     ]);
-
-    $mailbox = Mailbox::make([
-        'host' => 'imap.example.com',
-        'username' => 'foo',
-        'password' => 'bar',
-    ]);
-
-    $mailbox->connect(new ImapConnection($stream));
+    $mailbox = Mailbox::make();
+    $mailbox->connect($connection);
 
     $folders = $mailbox->folders()
+        ->with(FolderData::SpecialUse)
         ->with(FolderData::SpecialUse)
         ->get();
 
     expect($folders->findBySpecialUse(ImapSpecialUse::Sent)?->path())->toBe('Outgoing');
 
-    $stream->assertWritten('TAG3 LIST "" "*" RETURN (SPECIAL-USE)');
+    $connection->stream()->assertWritten('TAG1 LIST "" "*" RETURN (SPECIAL-USE)');
 });
 
 test('it does not infer special uses from folder names', function () {
@@ -186,27 +177,18 @@ test('it returns null when a special-use folder cannot be resolved', function ()
     expect($folders->findBySpecialUse(ImapSpecialUse::Archive))->toBeNull();
 });
 
-test('it throws when requested folder data is not supported', function () {
-    $stream = new FakeStream;
-    $stream->feed([
-        '* OK [CAPABILITY IMAP4rev1] Welcome to IMAP',
-        'TAG1 OK Logged in',
-        '* CAPABILITY IMAP4rev1',
-        'TAG2 OK CAPABILITY completed',
+test('it rejects unsupported special-use requests before sending LIST', function (): void {
+    $connection = ImapConnection::fake([
+        '* PREAUTH [CAPABILITY IMAP4rev1 LIST-EXTENDED] Ready',
     ]);
+    $mailbox = Mailbox::make();
+    $mailbox->connect($connection);
 
-    $mailbox = Mailbox::make([
-        'host' => 'imap.example.com',
-        'username' => 'foo',
-        'password' => 'bar',
-    ]);
+    $folders = $mailbox->folders()->with(FolderData::SpecialUse);
 
-    $mailbox->connect(new ImapConnection($stream));
+    expect($folders->get(...))->toThrow(ImapCapabilityException::class, 'SPECIAL-USE');
 
-    expect(fn () => $mailbox->folders()
-        ->with(FolderData::SpecialUse)
-        ->get()
-    )->toThrow(ImapCapabilityException::class);
+    $connection->stream()->assertNotWritten('LIST');
 });
 
 test('folder listing ignores additional untagged responses', function () {
