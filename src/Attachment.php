@@ -142,19 +142,13 @@ class Attachment implements Arrayable, JsonSerializable
             $this->contentStream->rewind();
         }
 
-        if (! $resource = fopen($path, 'wb')) {
-            return false;
-        }
+        $buffer = Utils::streamFor();
 
-        $destination = Utils::streamFor($resource);
+        Utils::copyToStream($this->contentStream, $buffer);
 
-        try {
-            Utils::copyToStream($this->contentStream, $destination);
+        $buffer->rewind();
 
-            return $destination->tell();
-        } finally {
-            $destination->close();
-        }
+        return file_put_contents($path, $buffer->detach());
     }
 
     /**

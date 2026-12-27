@@ -202,3 +202,28 @@ test('saving an attachment copies decoded chunks and returns its byte count', fu
         unlink($path);
     }
 });
+
+test('saving an attachment preserves the existing file when a later chunk is unavailable', function (): void {
+    $message = new class extends Message
+    {
+        public function __construct() {}
+
+        public function bodyPart(string $partNumber, bool $peek = true, int $offset = 0, ?int $length = null): ?string
+        {
+            return $offset === 0 ? str_repeat('a', $length) : null;
+        }
+    };
+    $stream = new LazyBodyPartStream($message, new BodyStructurePart('2', 'application', 'octet-stream'));
+    $attachment = new Attachment('file.bin', null, 'application/octet-stream', 'attachment', $stream);
+    $path = tempnam(sys_get_temp_dir(), 'imap-partial-');
+    file_put_contents($path, 'Original contents');
+
+    try {
+        expect(fn (): int|false => $attachment->save($path))
+            ->toThrow(RuntimeException::class, 'The body part is no longer available.');
+
+        expect(file_get_contents($path))->toBe('Original contents');
+    } finally {
+        unlink($path);
+    }
+});
