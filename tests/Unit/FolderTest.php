@@ -666,6 +666,23 @@ test('the folder connection selects its folder only when needed', function () {
     $connection->disconnect();
 });
 
+test('status returns uppercase field names regardless of server casing', function (): void {
+    $connection = ImapConnection::fake([
+        '* PREAUTH Ready',
+        '* STATUS "INBOX" (messages 5 Unseen 0 uidnext 26 UidValidity 42)',
+        'TAG1 OK STATUS completed',
+    ]);
+    $mailbox = Mailbox::make();
+    $mailbox->connect($connection);
+
+    expect($mailbox->inbox()->status())->toBe([
+        'MESSAGES' => '5',
+        'UNSEEN' => '0',
+        'UIDNEXT' => '26',
+        'UIDVALIDITY' => '42',
+    ]);
+});
+
 test('expunge selects its own folder before removing messages', function (?int $uid) {
     $connection = ImapConnection::fake([
         '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK LOGIN completed',

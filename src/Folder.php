@@ -227,16 +227,7 @@ class Folder implements Arrayable, FolderInterface, JsonSerializable
     {
         $response = $this->mailbox->connection()->status($this->getEncodedPath());
 
-        $tokens = $response->tokenAt(3)->tokens();
-
-        $values = [];
-
-        // Tokens are expected to alternate between keys and values.
-        for ($i = 0; $i < count($tokens); $i += 2) {
-            $values[$tokens[$i]->value] = $tokens[$i + 1]->value;
-        }
-
-        return $values;
+        return array_change_key_case($response->tokenAt(3)->toKeyValuePairs(), CASE_UPPER);
     }
 
     /**

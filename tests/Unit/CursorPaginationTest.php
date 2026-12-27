@@ -23,7 +23,7 @@ it('resumes from selected UIDs despite deleted messages and later arrivals', fun
     $stream->feed([
         '* OK [CAPABILITY IMAP4rev1] Welcome to IMAP',
         'TAG1 OK Logged in',
-        '* STATUS "INBOX" (UIDNEXT 26 UIDVALIDITY 42)',
+        '* STATUS "INBOX" (uidnext 26 uidvalidity 42)',
         'TAG2 OK STATUS completed',
         'TAG3 OK SELECT completed',
         '* SEARCH 14 2 25 1',
