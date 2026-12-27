@@ -1484,3 +1484,40 @@ test('fetch extracts fields without stringifying literals or nested lists', func
     expect($message->uid())->toBe(42);
     expect($message->body())->toBe('message body');
 });
+
+test('fetch merges unsolicited flag updates into the fetched message', function (array $responses, array $flags) {
+    $stream = new FakeStream;
+    $stream->open();
+    $stream->feed([
+        '* OK Welcome to IMAP',
+        'TAG1 OK Logged in',
+        '* SEARCH 42',
+        'TAG2 OK SEARCH completed',
+        ...$responses,
+        'TAG3 OK FETCH completed',
+    ]);
+
+    $mailbox = Mailbox::make();
+    $mailbox->connect(new ImapConnection($stream));
+
+    $message = query($mailbox)->withSize()->withFlags()->withHeaders()->withBody()->get()->sole();
+
+    expect($message->uid())->toBe(42);
+    expect($message->size())->toBe(100);
+    expect($message->head())->toBe('Subject: Hello');
+    expect($message->body())->toBe('message body');
+    expect($message->flags())->toBe($flags);
+})->with([
+    'after the message' => [[
+        '* 1 FETCH (UID 42 RFC822.SIZE 100 FLAGS () BODY[HEADER] "Subject: Hello" BODY[TEXT] "message body")',
+        '* 1 FETCH (UID 42 FLAGS (\\Seen))',
+    ], ['\\Seen']],
+    'before the message' => [[
+        '* 1 FETCH (UID 42 FLAGS (\\Seen))',
+        '* 1 FETCH (UID 42 RFC822.SIZE 100 FLAGS (\\Seen \\Flagged) BODY[HEADER] "Subject: Hello" BODY[TEXT] "message body")',
+    ], ['\\Seen', '\\Flagged']],
+    'without flags' => [[
+        '* 1 FETCH (UID 42 RFC822.SIZE 100 FLAGS (\\Seen) BODY[HEADER] "Subject: Hello" BODY[TEXT] "message body")',
+        '* 1 FETCH (UID 42 MODSEQ (7))',
+    ], ['\\Seen']],
+]);
