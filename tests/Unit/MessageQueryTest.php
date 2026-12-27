@@ -2243,3 +2243,43 @@ test('fetch does not confuse nested or quoted values with field names', function
     expect($message->head())->toBe('header');
     expect($message->body())->toBe('body');
 });
+
+test('fetch merges unsolicited updates into the fetched message', function (array $responses, array $flags): void {
+    $connection = ImapConnection::fake([
+        '* PREAUTH [CAPABILITY IMAP4rev1] Ready',
+        'TAG1 OK SELECT completed',
+        '* SEARCH 42',
+        'TAG2 OK SEARCH completed',
+        ...$responses,
+        'TAG3 OK FETCH completed',
+    ]);
+
+    $mailbox = Mailbox::make();
+    $mailbox->connect($connection);
+
+    $message = query($mailbox)->with(
+        MessageData::size(),
+        MessageData::flags(),
+        MessageData::headers(),
+        MessageData::text(),
+    )->get()->sole();
+
+    expect($message->uid())->toBe(42);
+    expect($message->size())->toBe(100);
+    expect($message->head())->toBe('Subject: Hello');
+    expect($message->body())->toBe('message body');
+    expect($message->flags())->toBe($flags);
+})->with([
+    'after the message' => [[
+        '* 1 FETCH (UID 42 RFC822.SIZE 100 FLAGS () BODY[HEADER] "Subject: Hello" BODY[TEXT] "message body")',
+        '* 1 FETCH (UID 42 FLAGS (\\Seen))',
+    ], ['\\Seen']],
+    'before the message' => [[
+        '* 1 FETCH (UID 42 FLAGS (\\Seen))',
+        '* 1 FETCH (UID 42 RFC822.SIZE 100 FLAGS (\\Seen \\Flagged) BODY[HEADER] "Subject: Hello" BODY[TEXT] "message body")',
+    ], ['\\Seen', '\\Flagged']],
+    'without flags' => [[
+        '* 1 FETCH (UID 42 RFC822.SIZE 100 FLAGS (\\Seen) BODY[HEADER] "Subject: Hello" BODY[TEXT] "message body")',
+        '* 1 FETCH (UID 42 MODSEQ (7))',
+    ], ['\\Seen']],
+]);
