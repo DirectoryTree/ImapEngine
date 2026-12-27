@@ -323,7 +323,9 @@ class Mailbox implements MailboxInterface
      */
     public function selected(FolderInterface $folder): bool
     {
-        return $this->selection && $this->connected() && $this->folder?->is($folder);
+        return $this->selection
+            && $this->connection?->isSelected($this->selection)
+            && $this->folder?->is($folder);
     }
 
     /**

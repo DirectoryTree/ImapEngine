@@ -66,13 +66,13 @@ class Folder implements Arrayable, FolderInterface, JsonSerializable
      */
     public function connection(bool $refresh = false): ConnectionInterface
     {
+        if ($refresh && $this->mailbox->selected($this)) {
+            $this->mailbox->connection()->noop();
+        }
+
         $connection = $this->mailbox->connection();
 
-        if ($refresh && $this->mailbox->selected($this)) {
-            $connection->noop();
-        } else {
-            $this->select();
-        }
+        $this->select();
 
         return $connection;
     }

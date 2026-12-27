@@ -585,6 +585,68 @@ test('failed examination still invalidates the previous selection', function () 
     $stream->assertWritten('TAG4 SELECT "INBOX"');
 });
 
+test('changing the selection directly on the connection invalidates the cached folder', function (string $method): void {
+    $connection = ImapConnection::fake([
+        '* PREAUTH [CAPABILITY IMAP4rev1 UNSELECT] Ready',
+        'TAG1 OK SELECT completed',
+        'TAG2 OK Command completed',
+        'TAG3 OK SELECT completed',
+    ]);
+    $mailbox = new Mailbox;
+    $mailbox->connect($connection);
+    $inbox = $mailbox->inbox();
+
+    $selection = $inbox->select();
+    $connection->{$method}();
+
+    expect($mailbox->selected($inbox))->toBeFalse();
+    expect($inbox->select())->not->toBe($selection);
+    $connection->stream()->assertWritten('TAG3 SELECT "INBOX"');
+})->with(['select', 'examine', 'unselect', 'close']);
+
+test('a query reselects its folder if the server closes it during NOOP', function (): void {
+    $connection = ImapConnection::fake([
+        '* PREAUTH [CAPABILITY IMAP4rev1] Ready',
+        'TAG1 OK SELECT completed',
+        '* OK [CLOSED] Mailbox closed',
+        'TAG2 OK NOOP completed',
+        'TAG3 OK SELECT completed',
+        '* SEARCH 7',
+        'TAG4 OK SEARCH completed',
+    ]);
+    $mailbox = new Mailbox;
+    $mailbox->connect($connection);
+    $inbox = $mailbox->inbox();
+    $inbox->select();
+
+    expect($inbox->messages()->count())->toBe(1);
+    $connection->stream()->assertWritten('TAG2 NOOP');
+    $connection->stream()->assertWritten('TAG3 SELECT "INBOX"');
+    $connection->stream()->assertWritten('TAG4 UID SEARCH ALL');
+});
+
+test('a query uses the replacement connection when the server signs off during NOOP', function (): void {
+    $first = ImapConnection::fake([
+        '* PREAUTH [CAPABILITY IMAP4rev1] Ready',
+        'TAG1 OK SELECT completed',
+        '* BYE Closing',
+        'TAG2 OK NOOP completed',
+    ]);
+    $second = ImapConnection::fake([
+        '* PREAUTH [CAPABILITY IMAP4rev1] Ready',
+        'TAG1 OK SELECT completed',
+        '* SEARCH 7',
+        'TAG2 OK SEARCH completed',
+    ]);
+    $inbox = (new ScriptedMailbox($first, $second))->inbox();
+    $inbox->select();
+
+    expect($inbox->messages()->count())->toBe(1);
+    $first->stream()->assertWritten('TAG2 NOOP');
+    $second->stream()->assertWritten('TAG1 SELECT "INBOX"');
+    $second->stream()->assertWritten('TAG2 UID SEARCH ALL');
+});
+
 test('the folder connection selects its folder only when needed', function () {
     $connection = ImapConnection::fake([
         '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK LOGIN completed',

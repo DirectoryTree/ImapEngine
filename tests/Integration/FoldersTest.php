@@ -36,6 +36,20 @@ test('find or fail', function () {
     })->toThrow(ItemNotFoundException::class);
 });
 
+test('a query still searches its own folder after a direct mailbox switch', function (): void {
+    $mailbox = mailbox();
+    $source = $mailbox->folders()->create('Source');
+    $archive = $mailbox->folders()->create('Archive');
+    $source->messages()->append("Subject: Meeting\r\n\r\nAgenda");
+
+    $query = $source->messages();
+    expect($query->count())->toBe(1);
+
+    $mailbox->connection()->select($archive->path());
+
+    expect($query->count())->toBe(1);
+});
+
 test('international folder paths can be reused for lookups and message transfers', function (): void {
     $folders = mailbox()->folders();
     $source = $folders->create('Équipe & RH');
