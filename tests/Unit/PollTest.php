@@ -33,6 +33,43 @@ test('poll propagates callback exceptions without reconnecting', function (strin
     $connection->stream()->assertWritten('TAG7 LOGOUT');
 })->with([RuntimeException::class, Exception::class, ImapConnectionClosedException::class]);
 
+test('poll retries the initial UID lookup before calling the frequency callback', function (): void {
+    $first = (new FakeStream)->disconnectWhenEmpty()->feed([
+        '* PREAUTH [CAPABILITY IMAP4rev1] Ready',
+        '* OK [UIDVALIDITY 1]', 'TAG1 OK SELECT completed',
+        'TAG2 OK NOOP completed',
+    ]);
+    $second = ImapConnection::fake([
+        '* PREAUTH [CAPABILITY IMAP4rev1] Ready',
+        '* OK [UIDVALIDITY 1]', 'TAG1 OK SELECT completed',
+        'TAG2 OK NOOP completed',
+        '* SEARCH 2 6', 'TAG3 OK SEARCH completed',
+        '* OK [UIDVALIDITY 1]', '* OK [UIDNEXT 8]', 'TAG4 OK SELECT completed',
+        'TAG5 OK NOOP completed',
+        '* SEARCH 7', 'TAG6 OK SEARCH completed',
+        '* 3 FETCH (UID 7 FLAGS ())', 'TAG7 OK FETCH completed',
+        '* BYE Logging out', 'TAG8 OK LOGOUT completed',
+    ]);
+    $folder = new Folder(new ScriptedMailbox(new ImapConnection($first), $second), 'INBOX');
+    $poll = new Poll($folder, function () use ($second): int {
+        $second->stream()->assertWritten('TAG3 UID SEARCH ALL');
+
+        return 1;
+    });
+    $received = [];
+
+    $poll->start(function (MessageInterface $message) use (&$received): bool {
+        $received[] = $message->uid();
+
+        return false;
+    });
+
+    expect($received)->toBe([7]);
+    $first->assertWritten('TAG3 UID SEARCH ALL');
+    $second->stream()->assertWritten('TAG6 UID SEARCH UID 7:*');
+    expect($second->stream()->opened())->toBeFalse();
+});
+
 test('poll still reconnects when retrieving messages loses the connection', function () {
     $first = (new FakeStream)->disconnectWhenEmpty()->feed([
         '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK LOGIN completed',

@@ -45,7 +45,11 @@ class Poll
      */
     protected function messages(?callable $query): Generator
     {
-        $this->select();
+        try {
+            $this->select();
+        } catch (ImapConnectionClosedException) {
+            $this->reconnect();
+        }
 
         while ($frequency = $this->getNextFrequency()) {
             try {
@@ -53,9 +57,7 @@ class Poll
 
                 yield from $this->arrivals($query);
             } catch (ImapConnectionClosedException) {
-                $this->folder->mailbox()->reconnect();
-
-                $this->select();
+                $this->reconnect();
             }
 
             sleep($frequency);
@@ -68,6 +70,16 @@ class Poll
     protected function select(): void
     {
         $this->resume($this->folder->select(true));
+    }
+
+    /**
+     * Reconnect and resume polling the selected folder.
+     */
+    protected function reconnect(): void
+    {
+        $this->folder->mailbox()->reconnect();
+
+        $this->select();
     }
 
     /**
