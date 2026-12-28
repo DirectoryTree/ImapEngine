@@ -41,7 +41,25 @@ trait TracksMessageArrivals
     }
 
     /**
-     * Yield arrivals in UID order, advancing after each delivery.
+     * Deliver arrivals and advance the cursor after each successful callback.
+     */
+    protected function deliver(callable $callback, ?callable $query): ?bool
+    {
+        foreach ($this->messages($query) as $message) {
+            $result = $callback($message);
+
+            $this->nextUid = $message->uid() + 1;
+
+            if ($result === false) {
+                return false;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Yield arrivals in UID order.
      *
      * @return Generator<int, MessageInterface>
      */
@@ -58,8 +76,6 @@ trait TracksMessageArrivals
             }
 
             yield $message;
-
-            $this->nextUid = $message->uid() + 1;
         }
     }
 }

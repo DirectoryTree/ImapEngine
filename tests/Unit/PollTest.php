@@ -109,7 +109,7 @@ test('poll still reconnects when retrieving messages loses the connection', func
     expect($second->stream()->opened())->toBeFalse();
 });
 
-test('poll stops and disconnects immediately when the callback returns false', function () {
+test('poll stops immediately on false and resumes after the delivered message', function (): void {
     $connection = ImapConnection::fake([
         '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK LOGIN completed',
         '* OK [UIDNEXT 1]', 'TAG2 OK SELECT completed',
@@ -119,20 +119,36 @@ test('poll stops and disconnects immediately when the callback returns false', f
         '* 1 FETCH (UID 1 FLAGS ())', '* 2 FETCH (UID 2 FLAGS ())', 'TAG6 OK FETCH completed',
         '* BYE Logging out', 'TAG7 OK LOGOUT completed',
     ]);
-    $mailbox = new ScriptedMailbox($connection);
-    $folder = new Folder($mailbox, 'INBOX');
+    $second = ImapConnection::fake([
+        '* PREAUTH [CAPABILITY IMAP4rev1] Ready',
+        '* OK [UIDNEXT 3]', 'TAG1 OK SELECT completed',
+        '* OK [UIDNEXT 3]', 'TAG2 OK SELECT completed',
+        'TAG3 OK NOOP completed',
+        '* SEARCH 2', 'TAG4 OK SEARCH completed',
+        '* 2 FETCH (UID 2 FLAGS ())', 'TAG5 OK FETCH completed',
+        '* BYE Logging out', 'TAG6 OK LOGOUT completed',
+    ]);
+    $mailbox = new ScriptedMailbox($connection, $second);
+    $poll = new Poll(new Folder($mailbox, 'INBOX'), 60);
     $received = [];
 
-    (new Poll($folder, 60))->start(function (MessageInterface $message) use (&$received) {
+    $callback = function (MessageInterface $message) use (&$received): bool {
         $received[] = $message->uid();
 
         return false;
-    });
+    };
+
+    $poll->start($callback);
 
     expect($received)->toBe([1]);
     expect($mailbox->connected())->toBeFalse();
     expect($connection->stream()->opened())->toBeFalse();
     $connection->stream()->assertWritten('TAG7 LOGOUT');
+
+    $poll->start($callback);
+
+    $second->stream()->assertWritten('TAG4 UID SEARCH UID 2:*');
+    expect($received)->toBe([1, 2]);
 });
 
 test('poll uses the highest existing UID when the server omits UIDNEXT', function () {

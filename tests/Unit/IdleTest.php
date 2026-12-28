@@ -7,6 +7,7 @@ use DirectoryTree\Imap\Connection\Tokens\Atom;
 use DirectoryTree\Imap\Connection\Tokens\Number;
 use DirectoryTree\Imap\Exceptions\ImapConnectionClosedException;
 use DirectoryTree\Imap\SelectionResult;
+use DirectoryTree\ImapEngine\Idle;
 use DirectoryTree\ImapEngine\Idle\Events\FolderSelected;
 use DirectoryTree\ImapEngine\Idle\Events\MessagesExist;
 use DirectoryTree\ImapEngine\MessageInterface;
@@ -133,6 +134,50 @@ test('idle retries a lost application connection and respects uid validity', fun
     'lost during fetch' => [['* OK [UIDVALIDITY 1]', 'TAG2 OK SELECT completed', 'TAG3 OK NOOP completed', '* SEARCH 7', 'TAG4 OK SEARCH completed'], 1, [7]],
     'changed uid validity' => [[], 2, []],
 ]);
+
+test('idle retries a failed delivery but resumes after a callback returns false', function (): void {
+    $connection = ImapConnection::fake([
+        '* PREAUTH [CAPABILITY IMAP4rev1] Ready',
+        '* OK [UIDVALIDITY 1]', 'TAG1 OK SELECT completed',
+        'TAG2 OK NOOP completed',
+        '* SEARCH 7', 'TAG3 OK SEARCH completed',
+        '* 1 FETCH (UID 7 FLAGS ())', 'TAG4 OK FETCH completed',
+        '* OK [UIDVALIDITY 1]', 'TAG5 OK SELECT completed',
+        'TAG6 OK NOOP completed',
+        '* SEARCH 7', 'TAG7 OK SEARCH completed',
+        '* 1 FETCH (UID 7 FLAGS ())', 'TAG8 OK FETCH completed',
+        '* OK [UIDVALIDITY 1]', 'TAG9 OK SELECT completed',
+        'TAG10 OK NOOP completed',
+        '* SEARCH 8', 'TAG11 OK SEARCH completed',
+        '* 2 FETCH (UID 8 FLAGS ())', 'TAG12 OK FETCH completed',
+    ]);
+    $folder = new ScriptedFolder(new ScriptedMailbox($connection), 'INBOX', [
+        new FolderSelected('INBOX', new SelectionResult(uidValidity: 1, uidNext: 7)),
+        new MessagesExist('INBOX', new UntaggedResponse([
+            new Atom('*'), new Number('1'), new Atom('EXISTS'),
+        ])),
+    ]);
+    $idle = new Idle($folder);
+    $received = [];
+    $callback = function (MessageInterface $message) use (&$received): bool {
+        $received[] = $message->uid();
+
+        if (count($received) === 1) {
+            throw new RuntimeException('Delivery failed');
+        }
+
+        return false;
+    };
+
+    expect(fn () => $idle->await($callback))->toThrow(RuntimeException::class, 'Delivery failed');
+    $idle->await($callback);
+    $idle->await($callback);
+
+    $connection->stream()->assertWritten('TAG7 UID SEARCH UID 7:*');
+    $connection->stream()->assertWritten('TAG11 UID SEARCH UID 8:*');
+    expect($received)->toBe([7, 7, 8]);
+    $connection->disconnect();
+});
 
 test('idle propagates callback connection exceptions without reconnecting', function () {
     $connection = ImapConnection::fake([

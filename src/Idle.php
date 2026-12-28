@@ -40,20 +40,6 @@ class Idle
     }
 
     /**
-     * Retrieve arrivals and deliver them in UID order.
-     */
-    protected function deliver(callable $callback, ?callable $query): ?bool
-    {
-        foreach ($this->messages($query) as $message) {
-            if ($callback($message) === false) {
-                return false;
-            }
-        }
-
-        return null;
-    }
-
-    /**
      * Retrieve arrivals, retrying once if the application connection is lost.
      *
      * @return Generator<int, MessageInterface>

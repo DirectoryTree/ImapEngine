@@ -28,11 +28,7 @@ class Poll
     public function start(callable $callback, ?callable $query = null): void
     {
         try {
-            foreach ($this->messages($query) as $message) {
-                if ($callback($message) === false) {
-                    break;
-                }
-            }
+            $this->deliver($callback, $query);
         } finally {
             $this->disconnect();
         }
