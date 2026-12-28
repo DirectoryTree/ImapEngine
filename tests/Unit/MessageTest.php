@@ -764,6 +764,40 @@ test('it fetches attachments from body structure', function () {
     expect($attachments[0]->contents())->toBe('Hello World!');
 });
 
+test('it fetches a numbered multipart attachment as a single section', function (): void {
+    $contents = "--inner\r\nContent-Type: text/plain\r\n\r\nHello\r\n--inner--\r\n";
+    $connection = ImapConnection::fake([
+        '* PREAUTH [CAPABILITY IMAP4rev1] Ready',
+        'TAG1 OK SELECT completed',
+        '* 1 FETCH (UID 7 BODY[2]<0> {'.strlen($contents).'}',
+        $contents.')',
+        'TAG2 OK FETCH completed',
+    ]);
+    $mailbox = Mailbox::make();
+    $mailbox->connect($connection);
+    $message = new Message($mailbox->inbox(), new FetchedMessageData([
+        'UID' => 7,
+        'BODYSTRUCTURE' => parseBodyStructureResponse(
+            '* 1 FETCH (BODYSTRUCTURE (("text" "plain" NIL NIL NIL "7bit" 10 1) (("text" "plain" NIL NIL NIL "7bit" 5 1) "mixed" ("boundary" "inner") ("attachment" ("filename" "report.mime"))) "mixed" ("boundary" "outer")) UID 7)'
+        ),
+    ]));
+
+    $structure = $message->bodyStructure();
+    expect($structure->attachments())->toBe([$structure->find('2')]);
+    expect($structure->hasAttachments())->toBeTrue();
+    expect($structure->flatten())->toBe([$structure->find('1'), $structure->find('2.1')]);
+
+    $attachments = $message->attachments(fetch: true);
+
+    expect($attachments)->toHaveCount(1);
+    expect($attachments[0]->filename())->toBe('report.mime');
+    expect($attachments[0]->contentType())->toBe('multipart/mixed');
+    $connection->stream()->assertNotWritten('UID FETCH');
+    expect($attachments[0]->contents())->toBe($contents);
+    $connection->stream()->assertWritten('BODY.PEEK[2]<0.65536>');
+    $connection->disconnect();
+});
+
 test('it fetches attachments without a content disposition from body structure', function () {
     $mailbox = Mailbox::make([
         'username' => 'foo',

@@ -138,10 +138,15 @@ class BodyStructure implements Arrayable, Countable, IteratorAggregate, JsonSeri
      */
     public function attachments(): array
     {
-        return array_values(array_filter(
-            $this->flatten(),
-            fn (BodyStructurePart $part): bool => $part->isAttachment()
-        ));
+        $attachments = [];
+
+        foreach ($this->walk() as $part) {
+            if ($part->isAttachment()) {
+                $attachments[] = $part;
+            }
+        }
+
+        return $attachments;
     }
 
     /**
