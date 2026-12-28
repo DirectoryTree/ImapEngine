@@ -21,6 +21,7 @@
         "php-64bit": "*",
         "ext-iconv": "*",
         "directorytree/imap": "^2.1.1",
+        "psr/http-message": "^1.1|^2.0",
         "symfony/mime": ">=6.0",
         "nesbot/carbon": ">=2.0",
         "illuminate/collections": ">=9.0",
