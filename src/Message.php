@@ -512,7 +512,10 @@ class Message implements Arrayable, JsonSerializable, MessageInterface
      */
     public function toArray(): array
     {
-        return $this->data->toArray();
+        return [
+            ...$this->data->toArray(),
+            'UID' => $this->uid(),
+        ];
     }
 
     /**

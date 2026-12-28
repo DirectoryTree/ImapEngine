@@ -252,6 +252,8 @@ test('find uses the leading uid of a uidfetch response', function () {
     expect($message->uid())->toBe(42);
     expect($message->flags())->toBe(['\\Seen']);
     expect($message->data()->sequenceNumber())->toBeNull();
+    expect($message->toArray())->toMatchArray(['UID' => 42, 'FLAGS' => ['\\Seen']]);
+    expect(json_decode(json_encode($message), true))->toBe($message->toArray());
     $connection->stream()->assertWritten('TAG3 UID FETCH 42 (FLAGS)');
 
     expect(fn () => $query->find(1, ImapIdentifier::SequenceNumber))
