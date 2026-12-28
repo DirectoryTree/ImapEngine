@@ -502,11 +502,11 @@ class MessageQuery implements MessageQueryInterface
         $criteria = $compiled->criteria();
         $charset = $compiled->charset;
 
-        if ($charset !== null && $this->folder->mailbox()->capabilities()->usesUtf8()) {
+        $connection = $this->folder->connection(refresh: true);
+
+        if ($charset !== null && $connection->capabilities()->usesUtf8()) {
             $charset = null;
         }
-
-        $connection = $this->folder->connection(refresh: true);
 
         if ($return && ! $connection->capabilities()->isSupported('ESEARCH')) {
             $return = [];

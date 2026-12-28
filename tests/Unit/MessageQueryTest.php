@@ -21,6 +21,7 @@ use DirectoryTree\ImapEngine\MessageQuery;
 use Illuminate\Support\Collection;
 use Illuminate\Support\ItemNotFoundException;
 use Illuminate\Support\MultipleItemsFoundException;
+use Tests\Support\ScriptedMailbox;
 
 function query(?Mailbox $mailbox = null): MessageQuery
 {
@@ -366,14 +367,12 @@ test('search sends international text with the appropriate session charset', fun
     $stream->open();
     $stream->feed([
         '* OK [CAPABILITY IMAP4rev1] Welcome to IMAP',
-        'TAG1 OK Logged in',
-        '* CAPABILITY '.$capabilities,
-        'TAG2 OK CAPABILITY completed',
-        ...($enabled ? ['* ENABLED '.$enabled, 'TAG3 OK ENABLE completed'] : []),
-        ($enabled ? 'TAG4' : 'TAG3').' OK SELECT completed',
+        "TAG1 OK [CAPABILITY {$capabilities}] Logged in",
+        ...($enabled ? ['* ENABLED '.$enabled, 'TAG2 OK ENABLE completed'] : []),
+        ($enabled ? 'TAG3' : 'TAG2').' OK SELECT completed',
         '+ Ready for literal',
-        $enabled === 'IMAP4REV2' ? '* ESEARCH (TAG "TAG5") UID ALL 42' : '* SEARCH 42',
-        ($enabled ? 'TAG5' : 'TAG4').' OK SEARCH completed',
+        $enabled === 'IMAP4REV2' ? '* ESEARCH (TAG "TAG4") UID ALL 42' : '* SEARCH 42',
+        ($enabled ? 'TAG4' : 'TAG3').' OK SEARCH completed',
     ]);
 
     $mailbox = Mailbox::make();
@@ -387,7 +386,7 @@ test('search sends international text with the appropriate session charset', fun
 
     expect($query->subject('café')->get()->first()->uid())->toBe(42);
 
-    $tag = $enabled ? 'TAG5' : 'TAG4';
+    $tag = $enabled ? 'TAG4' : 'TAG3';
     $stream->assertWritten("{$tag} UID SEARCH {$charset}SUBJECT {5}");
     $stream->assertWritten('café');
 })->with([
@@ -398,6 +397,30 @@ test('search sends international text with the appropriate session charset', fun
     'dual-version server' => ['IMAP4rev1 IMAP4rev2 ENABLE', null, 'CHARSET UTF-8 '],
     'rev2 enabled' => ['IMAP4rev1 IMAP4rev2 ENABLE', 'IMAP4REV2', ''],
 ]);
+
+test('search uses the replacement session to determine the charset after a disconnect during NOOP', function (): void {
+    $first = ImapConnection::fake([
+        '* PREAUTH [CAPABILITY IMAP4rev1 ENABLE UTF8=ACCEPT] Ready',
+        '* ENABLED UTF8=ACCEPT', 'TAG1 OK ENABLE completed',
+        'TAG2 OK SELECT completed',
+        '* BYE Closing', 'TAG3 OK NOOP completed',
+    ]);
+    $second = ImapConnection::fake([
+        '* PREAUTH [CAPABILITY IMAP4rev1] Ready',
+        'TAG1 OK SELECT completed',
+        '+ Ready for literal',
+        '* SEARCH 42', 'TAG2 OK SEARCH completed',
+    ]);
+    $mailbox = new ScriptedMailbox($first, $second);
+    $mailbox->enable('UTF8=ACCEPT');
+    $inbox = $mailbox->inbox();
+    $inbox->select();
+
+    expect($inbox->messages()->subject('café')->uids()->all())->toBe([42]);
+    $first->stream()->assertWritten('TAG3 NOOP');
+    $second->stream()->assertWritten('TAG2 UID SEARCH CHARSET UTF-8 SUBJECT {5}');
+    $second->stream()->assertWritten('café');
+});
 
 test('sort sends international search literals using UTF-8', function () {
     $stream = new FakeStream;
@@ -492,9 +515,9 @@ test('search and sort preserve literals in custom query compilation', function (
     $stream->feed([
         '* OK [CAPABILITY IMAP4rev1] Welcome to IMAP',
         'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
         '* CAPABILITY IMAP4rev1 SORT',
-        'TAG2 OK CAPABILITY completed',
-        'TAG3 OK SELECT completed',
+        'TAG3 OK CAPABILITY completed',
         '+ Ready for subject',
         '+ Ready for body',
         '* SEARCH',
@@ -1116,9 +1139,9 @@ test('search and sort keep quoted header names separate from literal values', fu
     $stream->feed([
         '* OK [CAPABILITY IMAP4rev1] Welcome to IMAP',
         'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
         '* CAPABILITY IMAP4rev1 SORT',
-        'TAG2 OK CAPABILITY completed',
-        'TAG3 OK SELECT completed',
+        'TAG3 OK CAPABILITY completed',
         '+ Ready for header value',
         '* SEARCH',
         'TAG4 OK SEARCH completed',
