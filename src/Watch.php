@@ -55,8 +55,13 @@ class Watch
     protected function events(): Generator
     {
         $mailbox = $this->folder->mailbox();
+        $delay = 0;
 
         while (is_numeric($seconds = value($this->timeout)) && $seconds > 0) {
+            if ($delay) {
+                $this->wait($delay);
+            }
+
             try {
                 $mailbox->capabilities()->require('IDLE');
 
@@ -67,10 +72,22 @@ class Watch
                 foreach ($this->responses(max((int) $seconds, 1)) as $response) {
                     yield $this->toEvent($response);
                 }
+
+                $delay = 0;
             } catch (ImapConnectionClosedException) {
                 $this->disconnect();
+
+                $delay = $delay ? min($delay * 2, 30) : 1;
             }
         }
+    }
+
+    /**
+     * Wait before reconnecting to the mailbox.
+     */
+    protected function wait(int $seconds): void
+    {
+        sleep($seconds);
     }
 
     /**

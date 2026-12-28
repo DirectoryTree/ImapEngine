@@ -125,6 +125,45 @@ test('watcher reconnects when the server disconnects during setup', function (ar
     'during SELECT' => [['* CAPABILITY IMAP4rev1 IDLE', 'TAG2 OK CAPABILITY completed', '* OK [UIDVALIDITY 777]']],
 ]);
 
+test('watcher caps reconnect delays and resets them after a successful IDLE session', function (): void {
+    $connections = [];
+
+    for ($i = 0; $i < 7; $i++) {
+        $connections[] = ImapConnection::fake([
+            '* PREAUTH [CAPABILITY IMAP4rev1 IDLE] Ready',
+            'TAG1 OK SELECT completed',
+            '+ idling', '* BYE Restarting',
+        ]);
+    }
+
+    $connections[] = ImapConnection::fake([
+        '* PREAUTH [CAPABILITY IMAP4rev1 IDLE] Ready',
+        'TAG1 OK SELECT completed',
+        '+ idling', 'TAG2 OK IDLE completed',
+        '+ idling', '* BYE Restarting',
+    ]);
+    $connections[] = ImapConnection::fake([
+        '* PREAUTH [CAPABILITY IMAP4rev1 IDLE] Ready',
+        'TAG1 OK SELECT completed',
+        '+ idling', '* 4 EXISTS',
+    ]);
+
+    $mailbox = new ScriptedMailbox(...$connections);
+    $watch = new class($mailbox->inbox(), 60) extends Watch
+    {
+        public array $delays = [];
+
+        protected function wait(int $seconds): void
+        {
+            $this->delays[] = $seconds;
+        }
+    };
+
+    $watch->await(fn (EventInterface $event): bool => ! $event instanceof MessagesExist);
+
+    expect($watch->delays)->toBe([1, 2, 4, 8, 16, 30, 30, 1]);
+});
+
 test('watcher emits a fresh selection after reconnecting', function () {
     $first = new FakeStream;
     $first->open();
