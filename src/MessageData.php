@@ -24,6 +24,14 @@ class MessageData
     }
 
     /**
+     * Create an INTERNALDATE message data item.
+     */
+    public static function internalDate(): Attribute
+    {
+        return Attribute::InternalDate;
+    }
+
+    /**
      * Create a BODYSTRUCTURE message data item.
      */
     public static function bodyStructure(): Attribute

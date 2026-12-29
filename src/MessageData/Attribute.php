@@ -8,6 +8,7 @@ enum Attribute: string implements FetchItemInterface
 {
     case Flags = 'FLAGS';
     case Size = 'RFC822.SIZE';
+    case InternalDate = 'INTERNALDATE';
     case ModSequence = 'MODSEQ';
     case BodyStructure = 'BODYSTRUCTURE';
 

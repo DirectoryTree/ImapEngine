@@ -3,6 +3,7 @@
 namespace DirectoryTree\ImapEngine\Testing;
 
 use BackedEnum;
+use Carbon\Carbon;
 use DateTimeInterface;
 use DirectoryTree\Imap\AppendResult;
 use DirectoryTree\Imap\Collections\MessageCollection as ImapMessageCollection;
@@ -142,7 +143,9 @@ class FakeMessageQuery implements MessageQueryInterface
         $uid = $this->folder->nextUid();
 
         $this->folder->addMessage(
-            FakeMessage::fromRaw($uid, $message)->withFlags(Arr::wrap($flags))
+            FakeMessage::fromRaw($uid, $message)
+                ->withFlags(Arr::wrap($flags))
+                ->withInternalDate($date ?? Carbon::now())
         );
 
         return new AppendResult(uid: $uid);
@@ -153,16 +156,18 @@ class FakeMessageQuery implements MessageQueryInterface
      */
     protected function applyOrdering(MessageCollection $messages): MessageCollection
     {
+        $byUid = fn (MessageInterface $message): int => $message->uid();
+
         if ($this->ordering instanceof UidOrder) {
-            return $messages->sortBy(
-                fn (MessageInterface $message) => $message->uid(),
-                descending: $this->ordering->direction === ImapSortDirection::Descending,
-            )->values();
+            return $messages->sortBy($byUid, descending: $this->ordering->direction === ImapSortDirection::Descending)->values();
         }
+
+        // IMAP uses mailbox order to break ties after all explicit sort criteria.
+        $messages = $messages->sortBy($byUid);
 
         foreach (array_reverse($this->ordering->criteria) as $criterion) {
             $messages = $messages->sortBy(
-                fn (MessageInterface $message) => $this->sortValue($message, $criterion->key),
+                fn (MessageInterface $message): mixed => $this->sortValue($message, $criterion->key),
                 descending: $criterion->direction === ImapSortDirection::Descending,
             );
         }
@@ -181,9 +186,19 @@ class FakeMessageQuery implements MessageQueryInterface
             ImapSortKey::Date => $message->date()?->getTimestamp() ?? 0,
             ImapSortKey::From => $message->from()?->email() ?? '',
             ImapSortKey::Size => $message->size(),
-            ImapSortKey::Arrival => $message->uid(),
+            ImapSortKey::Arrival => $this->arrivalTime($message),
             ImapSortKey::Subject => $message->subject() ?? '',
         };
+    }
+
+    /**
+     * Sort undated fixtures before messages with a known arrival time.
+     */
+    protected function arrivalTime(MessageInterface $message): int
+    {
+        $date = $message->data()->get(MessageData::internalDate());
+
+        return is_null($date) ? PHP_INT_MIN : Carbon::parse($date)->getTimestamp();
     }
 
     /**

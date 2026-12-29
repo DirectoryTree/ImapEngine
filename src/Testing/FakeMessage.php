@@ -3,6 +3,7 @@
 namespace DirectoryTree\ImapEngine\Testing;
 
 use BackedEnum;
+use DateTimeInterface;
 use DirectoryTree\Imap\Connection\Responses\Data\ListData;
 use DirectoryTree\Imap\FetchedMessageData;
 use DirectoryTree\Imap\FetchItemInterface;
@@ -109,6 +110,14 @@ class FakeMessage implements MessageInterface
     public function withSize(?int $size): static
     {
         return $this->with(Attribute::Size, $size);
+    }
+
+    /**
+     * Set the date and time the message arrived in the mailbox.
+     */
+    public function withInternalDate(DateTimeInterface $date): static
+    {
+        return $this->with(Attribute::InternalDate, $date->format('d-M-Y H:i:s O'));
     }
 
     /**

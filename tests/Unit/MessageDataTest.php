@@ -10,6 +10,7 @@ test('it creates fixed message data items', function (FetchItemInterface $item, 
 })->with([
     [MessageData::flags(), 'FLAGS'],
     [MessageData::size(), 'RFC822.SIZE'],
+    [MessageData::internalDate(), 'INTERNALDATE'],
     [MessageData::bodyStructure(), 'BODYSTRUCTURE'],
     [MessageData::modSequence(), 'MODSEQ'],
 ]);

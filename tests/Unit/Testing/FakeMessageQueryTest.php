@@ -1,5 +1,6 @@
 <?php
 
+use Carbon\Carbon;
 use DirectoryTree\Imap\Enums\ImapIdentifier;
 use DirectoryTree\Imap\Enums\ImapSortDirection;
 use DirectoryTree\Imap\Enums\ImapSortKey;
@@ -152,8 +153,8 @@ test('it orders messages by uid', function () {
 
 test('cloned queries keep their own filters and sort criteria', function () {
     $folder = new FakeFolder('INBOX', messages: new MessageCollection([
-        FakeMessage::make(1)->withSize(100),
-        FakeMessage::make(2)->withSize(100),
+        FakeMessage::make(1)->withSize(100)->withInternalDate(new DateTimeImmutable('2026-09-01')),
+        FakeMessage::make(2)->withSize(100)->withInternalDate(new DateTimeImmutable('2026-09-02')),
         FakeMessage::make(3)->withSize(50),
     ]));
 
@@ -164,6 +165,52 @@ test('cloned queries keep their own filters and sort criteria', function () {
     expect($unseen->toImap())->toBe('UNSEEN');
     expect($base->uids()->all())->toBe([3, 1, 2]);
     expect($unseen->uids()->all())->toBe([3, 2, 1]);
+});
+
+test('arrival sorts by the internal date supplied when appending a message', function (): void {
+    $folder = new FakeFolder('INBOX');
+    $query = $folder->messages();
+
+    $query->append('Subject: First', date: new DateTimeImmutable('2026-09-02 12:00:00 +0000'));
+    $query->append('Subject: Imported', date: new DateTimeImmutable('2026-09-02 13:00:00 +0200'));
+
+    expect($query->findOrFail(2)->data()->get(MessageData::internalDate()))->toBe('02-Sep-2026 13:00:00 +0200')
+        ->and($folder->messages()->sortBy('arrival')->uids()->all())->toBe([2, 1])
+        ->and($folder->messages()->sortBy('arrival', 'desc')->uids()->all())->toBe([1, 2]);
+});
+
+test('appending without an internal date uses the current time', function (): void {
+    Carbon::withTestNow('2026-09-02 12:00:00', function (): void {
+        $query = (new FakeFolder('INBOX'))->messages();
+        $query->append('Subject: Today');
+
+        expect($query->firstOrFail()->data()->get(MessageData::internalDate()))->toBe(Carbon::now()->format('d-M-Y H:i:s O'));
+    });
+});
+
+test('undated fake messages sort together in mailbox order', function (): void {
+    $folder = new FakeFolder('INBOX', messages: new MessageCollection([
+        FakeMessage::make(3),
+        FakeMessage::make(1)->withInternalDate(new DateTimeImmutable('1969-12-31 23:59:59 +0000')),
+        FakeMessage::make(2),
+    ]));
+
+    expect($folder->messages()->sortBy('arrival')->uids()->all())->toBe([2, 3, 1])
+        ->and($folder->messages()->sortBy('arrival', 'desc')->uids()->all())->toBe([1, 2, 3]);
+});
+
+test('equal arrival times respect subsequent sort criteria before mailbox order', function (): void {
+    $date = new DateTimeImmutable('2026-09-02 12:00:00 +0000');
+    $folder = new FakeFolder('INBOX', messages: new MessageCollection([
+        FakeMessage::make(3)->withInternalDate($date)->withSize(50),
+        FakeMessage::make(2)->withInternalDate($date)->withSize(50),
+        FakeMessage::make(1)->withInternalDate($date)->withSize(100),
+    ]));
+
+    $query = $folder->messages()->sortBy('arrival', 'desc');
+
+    expect($query->uids()->all())->toBe([1, 2, 3])
+        ->and($query->sortBy('size')->uids()->all())->toBe([2, 3, 1]);
 });
 
 test('it applies server sort criteria', function () {
