@@ -104,6 +104,16 @@ test('partial fetches parse short and empty responses without caching them as fu
     $wire->assertWritten('TAG4 UID FETCH 7 (BODY.PEEK[2]<3.10>)');
 });
 
+test('closed and detached attachment streams cast to an empty string', function (string $method): void {
+    $message = new Message((new Mailbox)->inbox(), new FetchedMessageData(['UID' => 7]));
+    $stream = new LazyBodyPartStream($message, new BodyStructurePart('2', 'application', 'octet-stream'));
+
+    $stream->{$method}();
+
+    expect((string) $stream)->toBe('');
+    expect(fn (): string => $stream->getContents())->toThrow(RuntimeException::class, 'Stream is closed.');
+})->with(['close', 'detach']);
+
 test('missing body parts fail instead of producing a truncated attachment', function (): void {
     $message = new class extends Message
     {
@@ -116,8 +126,9 @@ test('missing body parts fail instead of producing a truncated attachment', func
     };
     $stream = new LazyBodyPartStream($message, new BodyStructurePart('2', 'application', 'octet-stream'));
 
-    $stream->read(1);
-})->throws(RuntimeException::class, 'The body part is no longer available.');
+    expect((string) $stream)->toBe('');
+    expect(fn (): string => $stream->read(1))->toThrow(RuntimeException::class, 'The body part is no longer available.');
+});
 
 test('attachment streams decode across chunk boundaries and preserve binary bytes', function (string $encoding, int $chunkSize): void {
     $contents = "Hello\0world\r\n\xff\r\n";

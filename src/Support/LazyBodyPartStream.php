@@ -7,6 +7,7 @@ use DirectoryTree\ImapEngine\Message;
 use InvalidArgumentException;
 use Psr\Http\Message\StreamInterface;
 use RuntimeException;
+use Throwable;
 
 class LazyBodyPartStream implements StreamInterface
 {
@@ -75,9 +76,13 @@ class LazyBodyPartStream implements StreamInterface
      */
     public function __toString(): string
     {
-        $this->rewind();
+        try {
+            $this->rewind();
 
-        return $this->getContents();
+            return $this->getContents();
+        } catch (Throwable) {
+            return '';
+        }
     }
 
     /**
