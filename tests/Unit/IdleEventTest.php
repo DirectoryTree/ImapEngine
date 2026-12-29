@@ -6,6 +6,8 @@ use DirectoryTree\Imap\Connection\Responses\UntaggedResponse;
 use DirectoryTree\Imap\Connection\Streams\FakeStream;
 use DirectoryTree\Imap\Connection\Tokens\Atom;
 use DirectoryTree\Imap\Connection\Tokens\Number;
+use DirectoryTree\Imap\Exceptions\ImapCapabilityException;
+use DirectoryTree\Imap\Selection\QuickResync;
 use DirectoryTree\Imap\SelectionResult;
 use DirectoryTree\ImapEngine\Collections\MessageCollection;
 use DirectoryTree\ImapEngine\Folder;
@@ -22,6 +24,7 @@ use DirectoryTree\ImapEngine\MessageData;
 use DirectoryTree\ImapEngine\MessageInterface;
 use DirectoryTree\ImapEngine\MessageQueryInterface;
 use DirectoryTree\ImapEngine\Testing\FakeFolder;
+use DirectoryTree\ImapEngine\Testing\FakeMailbox;
 use DirectoryTree\ImapEngine\Testing\FakeMessage;
 use DirectoryTree\ImapEngine\Watch;
 
@@ -184,6 +187,27 @@ test('fake folders deliver supplied events and stop when requested', function ()
     expect($received)->toHaveCount(2);
     expect($received[0])->toBeInstanceOf(FolderSelected::class);
     expect($received[1])->toBe($first);
+});
+
+test('fake folder idle rejects unsupported selection options', function (): void {
+    $folder = new FakeFolder('INBOX', mailbox: FakeMailbox::make());
+
+    $folder->idle(fn (MessageInterface $message): bool => false, options: new QuickResync(777, 42));
+})->throws(ImapCapabilityException::class, 'The IMAP server does not support the [QRESYNC] capability.');
+
+test('fake folder idle enables QRESYNC before customizing the message query', function (): void {
+    $mailbox = FakeMailbox::make(capabilities: ['QRESYNC']);
+    $folder = new FakeFolder('INBOX', mailbox: $mailbox);
+
+    $folder->idle(
+        fn (MessageInterface $message): bool => false,
+        function (MessageQueryInterface $query) use ($mailbox): MessageQueryInterface {
+            expect($mailbox->capabilities()->isEnabled('QRESYNC'))->toBeTrue();
+
+            return $query;
+        },
+        options: new QuickResync(777, 42),
+    );
 });
 
 test('fake folder idle delivers configured messages and supports query customization and stopping', function () {

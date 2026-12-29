@@ -154,6 +154,8 @@ class FakeFolder implements FolderInterface
             return;
         }
 
+        $this->select(true, ...$options);
+
         $messages = $this->messages();
         $messages = $query ? $query($messages) : $messages;
 
