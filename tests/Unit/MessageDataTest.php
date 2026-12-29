@@ -23,6 +23,37 @@ test('body sections preserve the seen flag by default', function (Body $item, st
     [MessageData::section('1.2'), '1.2'],
 ]);
 
+test('body sections preserve the requested part and header field names', function (string $section): void {
+    $item = MessageData::section($section);
+
+    expect($item->toImap())->toBe("BODY.PEEK[$section]")
+        ->and($item->key())->toBe("BODY[$section]");
+})->with([
+    '',
+    '1.2.MIME',
+    '2.text',
+    '1.2.HEADER',
+    'HEADER.FIELDS (From Subject)',
+    '1.header.fields.not ("X-Tag(1)" To)',
+    'HEADER.FIELDS ("X-\"Tag\"" X-Test[1])',
+]);
+
+test('invalid body sections are rejected when created', function (string $section): void {
+    new Body($section);
+})->with([
+    'zero part number' => '1.0',
+    'oversized part number' => '1.4294967296.MIME',
+    'incomplete part number' => '1.',
+    'unnumbered MIME header' => 'MIME',
+    'extra section' => '1] BODY[TEXT',
+    'trailing newline' => "TEXT\n",
+    'empty field list' => 'HEADER.FIELDS ()',
+    'invalid field name' => 'HEADER.FIELDS (From:)',
+    'invalid quoted escape' => 'HEADER.FIELDS ("X-\Tag")',
+    'missing closing quote' => 'HEADER.FIELDS ("Subject)',
+    'extra closing parenthesis' => 'HEADER.FIELDS (From))',
+])->throws(InvalidArgumentException::class);
+
 test('body sections can mark the message as read when fetched', function (Body $item, string $command) {
     expect($item->markAsRead()->toImap())->toBe($command);
 })->with([

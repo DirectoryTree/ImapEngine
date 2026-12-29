@@ -3,6 +3,7 @@
 namespace DirectoryTree\ImapEngine\MessageData;
 
 use DirectoryTree\Imap\FetchItemInterface;
+use DirectoryTree\Imap\Support\Assert;
 use InvalidArgumentException;
 
 class Body implements FetchItemInterface
@@ -27,7 +28,9 @@ class Body implements FetchItemInterface
      */
     public function __construct(
         protected string $section,
-    ) {}
+    ) {
+        Assert::isValidBodySection($section);
+    }
 
     /**
      * Fetch a byte range of the transfer-encoded section.
