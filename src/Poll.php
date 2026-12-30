@@ -28,7 +28,7 @@ class Poll
     public function start(callable $callback, ?callable $query = null): void
     {
         try {
-            $this->deliver($callback, $query);
+            $this->deliver($this->messages($query), $callback);
         } finally {
             $this->disconnect();
         }

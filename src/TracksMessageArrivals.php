@@ -42,10 +42,13 @@ trait TracksMessageArrivals
 
     /**
      * Deliver arrivals and advance the cursor after each successful callback.
+     *
+     * @param  iterable<MessageInterface>  $messages
+     * @param  callable(MessageInterface): mixed  $callback
      */
-    protected function deliver(callable $callback, ?callable $query): ?bool
+    protected function deliver(iterable $messages, callable $callback): ?bool
     {
-        foreach ($this->messages($query) as $message) {
+        foreach ($messages as $message) {
             $result = $callback($message);
 
             $this->nextUid = $message->uid() + 1;

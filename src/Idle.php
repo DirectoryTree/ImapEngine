@@ -28,14 +28,12 @@ class Idle
      */
     public function await(callable $callback, ?callable $query = null, callable|int $timeout = 300, OptionInterface ...$options): void
     {
-        $this->folder->events(function (EventInterface $event) use ($callback, $query) {
-            $checkForArrivals = match (true) {
-                $event instanceof FolderSelected => $this->resume($event->selection()),
-                $event instanceof MessagesExist => true,
-                default => false,
-            };
+        $this->folder->events(function (EventInterface $event) use ($callback, $query): ?bool {
+            if (! $event instanceof FolderSelected && ! $event instanceof MessagesExist) {
+                return null;
+            }
 
-            return $checkForArrivals ? $this->deliver($callback, $query) : null;
+            return $this->deliver($this->messages($event, $query), $callback);
         }, $timeout, ...$options);
     }
 
@@ -44,14 +42,14 @@ class Idle
      *
      * @return Generator<int, MessageInterface>
      */
-    protected function messages(?callable $query): Generator
+    protected function messages(FolderSelected|MessagesExist $event, ?callable $query): Generator
     {
         try {
-            yield from $this->fetch($query);
+            yield from $this->fetch($event, $query);
         } catch (ImapConnectionClosedException) {
             $this->folder->mailbox()->reconnect();
 
-            yield from $this->fetch($query);
+            yield from $this->fetch($event, $query);
         }
     }
 
@@ -60,8 +58,12 @@ class Idle
      *
      * @return Generator<int, MessageInterface>
      */
-    protected function fetch(?callable $query): Generator
+    protected function fetch(FolderSelected|MessagesExist $event, ?callable $query): Generator
     {
+        if ($event instanceof FolderSelected && ! $this->resume($event->selection())) {
+            return;
+        }
+
         $current = $this->folder->select(true);
 
         if ($this->uidValidity !== null && $current->uidValidity() !== $this->uidValidity) {

@@ -68,6 +68,40 @@ test('idle tracks arrivals across count notifications', function (?int $uidNext,
     ], [1]],
 ]);
 
+test('idle retries the initial UID lookup when the server omits UIDNEXT', function (): void {
+    $first = (new FakeStream)->disconnectWhenEmpty()->feed([
+        '* PREAUTH [CAPABILITY IMAP4rev1] Ready',
+        '* OK [UIDVALIDITY 1]', 'TAG1 OK SELECT completed',
+    ]);
+    $second = ImapConnection::fake([
+        '* PREAUTH [CAPABILITY IMAP4rev1] Ready',
+        '* OK [UIDVALIDITY 1]', 'TAG1 OK SELECT completed',
+        '* SEARCH 2 6', 'TAG2 OK SEARCH completed',
+        '* OK [UIDVALIDITY 1]', '* OK [UIDNEXT 8]', 'TAG3 OK SELECT completed',
+        'TAG4 OK NOOP completed',
+        '* SEARCH 7', 'TAG5 OK SEARCH completed',
+        '* 3 FETCH (UID 7 FLAGS ())', 'TAG6 OK FETCH completed',
+    ]);
+    $mailbox = new ScriptedMailbox(new ImapConnection($first), $second);
+    $folder = new ScriptedFolder($mailbox, 'INBOX', [
+        new FolderSelected('INBOX', new SelectionResult(uidValidity: 1)),
+        new MessagesExist('INBOX', new UntaggedResponse([
+            new Atom('*'), new Number('3'), new Atom('EXISTS'),
+        ])),
+    ]);
+    $received = [];
+
+    $folder->idle(function (MessageInterface $message) use (&$received): void {
+        $received[] = $message->uid();
+    });
+
+    $first->assertWritten('TAG2 UID SEARCH ALL');
+    $second->stream()->assertWritten('TAG2 UID SEARCH ALL');
+    $second->stream()->assertWritten('TAG5 UID SEARCH UID 7:*');
+    expect($received)->toBe([7]);
+    $second->disconnect();
+});
+
 test('idle reconciles a reconnect selection before waiting for another notification', function (int $validity, array $expected) {
     $connection = ImapConnection::fake([
         '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK LOGIN completed',
