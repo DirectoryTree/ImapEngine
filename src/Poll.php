@@ -3,43 +3,55 @@
 namespace DirectoryTree\ImapEngine;
 
 use Closure;
-use DirectoryTree\ImapEngine\Exceptions\Exception;
-use DirectoryTree\ImapEngine\Exceptions\ImapConnectionClosedException;
+use DirectoryTree\Imap\Exceptions\Exception;
+use DirectoryTree\Imap\Exceptions\ImapConnectionClosedException;
+use Generator;
 
 class Poll
 {
-    /**
-     * The last seen message UID.
-     */
-    protected ?int $lastSeenUid = null;
+    use TracksMessageArrivals;
 
     /**
-     * Constructor.
+     * Create a poller for a folder on a dedicated connection.
      */
     public function __construct(
-        protected Mailbox $mailbox,
-        protected string $folder,
+        protected FolderInterface $folder,
         protected Closure|int $frequency,
     ) {}
 
     /**
-     * Destructor.
+     * Poll for new messages at a given frequency.
+     *
+     * @param  callable(MessageInterface): mixed  $callback
+     * @param  (callable(MessageQueryInterface): MessageQueryInterface)|null  $query
      */
-    public function __destruct()
+    public function start(callable $callback, ?callable $query = null): void
     {
-        $this->disconnect();
+        try {
+            $this->deliver($this->messages($query), $callback);
+        } finally {
+            $this->disconnect();
+        }
     }
 
     /**
-     * Poll for new messages at a given frequency.
+     * Yield arrivals, reconnecting when the polling connection is lost.
+     *
+     * @return Generator<int, MessageInterface>
      */
-    public function start(callable $callback, callable $query): void
+    protected function messages(?callable $query): Generator
     {
-        $this->connect();
+        try {
+            $this->select();
+        } catch (ImapConnectionClosedException) {
+            $this->reconnect();
+        }
 
         while ($frequency = $this->getNextFrequency()) {
             try {
-                $this->check($callback, $query);
+                $this->select();
+
+                yield from $this->arrivals($query);
             } catch (ImapConnectionClosedException) {
                 $this->reconnect();
             }
@@ -49,64 +61,21 @@ class Poll
     }
 
     /**
-     * Check for new messages since the last seen UID.
+     * Select the folder and reset the arrival cursor when UID validity changes.
      */
-    protected function check(callable $callback, callable $query): void
+    protected function select(): void
     {
-        $folder = $this->folder();
-
-        // If we don't have a last seen UID, we will fetch
-        // the last one in the folder as a starting point.
-        if (! $this->lastSeenUid) {
-            $this->lastSeenUid = $folder->messages()
-                ->first()
-                ?->uid() ?? 0;
-
-            return;
-        }
-
-        $query($folder->messages())
-            ->uid($this->lastSeenUid + 1, INF)
-            ->each(function (MessageInterface $message) use ($callback) {
-                // Avoid processing the same message twice on subsequent polls.
-                // Some IMAP servers will always return the last seen UID in
-                // the search results regardless of given UID search range.
-                if ($this->lastSeenUid === $message->uid()) {
-                    return;
-                }
-
-                $callback($message);
-
-                $this->lastSeenUid = $message->uid();
-            });
+        $this->resume($this->folder->select(true));
     }
 
     /**
-     * Get the folder to poll.
-     */
-    protected function folder(): FolderInterface
-    {
-        return $this->mailbox->folders()->findOrFail($this->folder);
-    }
-
-    /**
-     * Reconnect the client and restart the poll session.
+     * Reconnect and resume polling the selected folder.
      */
     protected function reconnect(): void
     {
-        $this->mailbox->disconnect();
+        $this->folder->mailbox()->reconnect();
 
-        $this->connect();
-    }
-
-    /**
-     * Connect the client and select the folder to poll.
-     */
-    protected function connect(): void
-    {
-        $this->mailbox->connect();
-
-        $this->mailbox->select($this->folder(), true);
+        $this->select();
     }
 
     /**
@@ -115,7 +84,7 @@ class Poll
     protected function disconnect(): void
     {
         try {
-            $this->mailbox->disconnect();
+            $this->folder->mailbox()->disconnect();
         } catch (Exception) {
             // Do nothing.
         }

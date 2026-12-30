@@ -2,6 +2,7 @@
 
 namespace DirectoryTree\ImapEngine\Connection;
 
+use DirectoryTree\Imap\Connection\ImapCommandArgument;
 use InvalidArgumentException;
 
 class CompiledSearch
@@ -17,38 +18,16 @@ class CompiledSearch
     ) {}
 
     /**
-     * Get the arguments for a SEARCH command.
-     *
-     * @return list<string|ImapCommandArgument>
-     */
-    public function toSearchTokens(): array
-    {
-        $criteria = $this->criteria();
-
-        return $this->charset
-            ? ["CHARSET {$this->charset}", $criteria]
-            : [$criteria];
-    }
-
-    /**
-     * Get the criteria for a SORT command, which supplies its own charset.
+     * Get the criteria shared by SEARCH and SORT, without a charset clause.
      *
      * @return list<ImapCommandArgument>
      */
-    public function toSortTokens(): array
-    {
-        return [$this->criteria()];
-    }
-
-    /**
-     * Get the search criteria for transmission.
-     */
-    protected function criteria(): ImapCommandArgument
+    public function criteria(): array
     {
         if (! $this->parts) {
             throw new InvalidArgumentException('At least one search criterion is required.');
         }
 
-        return new ImapCommandArgument($this->parts);
+        return [new ImapCommandArgument($this->parts)];
     }
 }

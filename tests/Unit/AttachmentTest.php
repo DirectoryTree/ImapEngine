@@ -42,3 +42,19 @@ test('save writes contents after reading contents', function () {
 
     unlink($path);
 });
+
+test('saving an attachment over its source file preserves its contents', function (): void {
+    $path = tempnam(sys_get_temp_dir(), 'imap-engine-attachment-');
+    file_put_contents($path, 'Hello World!');
+
+    $stream = Utils::streamFor(fopen($path, 'rb'));
+    $attachment = new Attachment('test.txt', null, 'text/plain', 'attachment', $stream);
+
+    try {
+        expect($attachment->save($path))->toBe(12)
+            ->and(file_get_contents($path))->toBe('Hello World!');
+    } finally {
+        $stream->close();
+        unlink($path);
+    }
+});

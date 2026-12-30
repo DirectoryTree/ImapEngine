@@ -5,12 +5,17 @@ namespace DirectoryTree\ImapEngine;
 use BackedEnum;
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
-use DirectoryTree\ImapEngine\Connection\Responses\Data\ListData;
-use DirectoryTree\ImapEngine\Connection\Responses\MessageResponseParser;
-use DirectoryTree\ImapEngine\Exceptions\ImapCapabilityException;
-use DirectoryTree\ImapEngine\Support\Str;
+use DirectoryTree\Imap\Connection\Responses\Data\ListData;
+use DirectoryTree\Imap\Exceptions\ImapCapabilityException;
+use DirectoryTree\Imap\FetchedMessageData;
+use DirectoryTree\ImapEngine\Support\BodyPartDecoder;
+use DirectoryTree\ImapEngine\Support\Enum;
+use DirectoryTree\ImapEngine\Support\FolderPath;
+use DirectoryTree\ImapEngine\Support\MimeMessage;
 use Illuminate\Contracts\Support\Arrayable;
+use InvalidArgumentException;
 use JsonSerializable;
+use LogicException;
 use ZBateson\MailMimeParser\Header\DateHeader;
 use ZBateson\MailMimeParser\Header\HeaderConsts;
 use ZBateson\MailMimeParser\Header\IHeader;
@@ -26,20 +31,23 @@ class Message implements Arrayable, JsonSerializable, MessageInterface
     /**
      * The parsed body structure.
      */
-    protected ?BodyStructureCollection $bodyStructure = null;
+    protected ?BodyStructure $bodyStructure = null;
 
     /**
-     * Constructor.
+     * Create a message from the data fetched for a folder.
+     *
+     * @throws LogicException When the UID was not fetched.
      */
     public function __construct(
         protected FolderInterface $folder,
-        protected int $uid,
-        protected array $flags,
-        protected string $head,
-        protected string $body,
-        protected ?int $size = null,
-        protected ?ListData $bodyStructureData = null,
-    ) {}
+        protected FetchedMessageData $data,
+    ) {
+        if ($data->uid() === null) {
+            throw new LogicException('The message UID was not fetched.');
+        }
+
+        $this->data = MimeMessage::withSections($data);
+    }
 
     /**
      * Get the names of properties that should be serialized.
@@ -47,7 +55,7 @@ class Message implements Arrayable, JsonSerializable, MessageInterface
     public function __sleep(): array
     {
         // We don't want to serialize the parsed message.
-        return ['folder', 'uid', 'flags', 'head', 'body', 'size'];
+        return ['folder', 'data'];
     }
 
     /**
@@ -59,11 +67,19 @@ class Message implements Arrayable, JsonSerializable, MessageInterface
     }
 
     /**
+     * Get all data fetched for the message.
+     */
+    public function data(): FetchedMessageData
+    {
+        return $this->data;
+    }
+
+    /**
      * Get the message's identifier.
      */
     public function uid(): int
     {
-        return $this->uid;
+        return $this->data->uid();
     }
 
     /**
@@ -71,7 +87,15 @@ class Message implements Arrayable, JsonSerializable, MessageInterface
      */
     public function size(): ?int
     {
-        return $this->size;
+        return $this->data->size();
+    }
+
+    /**
+     * Get the message modification sequence.
+     */
+    public function modSequence(): ?int
+    {
+        return $this->data->modSequence();
     }
 
     /**
@@ -79,7 +103,7 @@ class Message implements Arrayable, JsonSerializable, MessageInterface
      */
     public function flags(): array
     {
-        return $this->flags;
+        return $this->data->flags();
     }
 
     /**
@@ -87,11 +111,11 @@ class Message implements Arrayable, JsonSerializable, MessageInterface
      */
     public function head(bool $fetch = false): string
     {
-        if (! $this->head && $fetch) {
-            $this->head = $this->fetchHead() ?? '';
+        if (! $this->data->has('BODY[HEADER]') && $fetch) {
+            $this->fetchHead();
         }
 
-        return $this->head;
+        return $this->data->head();
     }
 
     /**
@@ -99,7 +123,7 @@ class Message implements Arrayable, JsonSerializable, MessageInterface
      */
     public function hasHead(): bool
     {
-        return ! empty($this->head);
+        return $this->head() !== '';
     }
 
     /**
@@ -107,7 +131,7 @@ class Message implements Arrayable, JsonSerializable, MessageInterface
      */
     public function body(): string
     {
-        return $this->body;
+        return $this->data->body();
     }
 
     /**
@@ -115,30 +139,19 @@ class Message implements Arrayable, JsonSerializable, MessageInterface
      */
     public function hasBody(): bool
     {
-        return ! empty($this->body);
+        return $this->body() !== '';
     }
 
     /**
      * Get the message's body structure.
      */
-    public function bodyStructure(bool $fetch = false): ?BodyStructureCollection
+    public function bodyStructure(bool $fetch = false): ?BodyStructure
     {
-        if ($this->bodyStructure) {
-            return $this->bodyStructure;
+        if ($fetch && ! $this->data->has('BODYSTRUCTURE')) {
+            $this->fetchBodyStructureData();
         }
 
-        if (! $this->bodyStructureData && $fetch) {
-            $this->bodyStructureData = $this->fetchBodyStructureData();
-        }
-
-        if (! $tokens = $this->bodyStructureData?->tokens()) {
-            return null;
-        }
-
-        // If the first token is a list, it's a multipart message.
-        return $this->bodyStructure = head($tokens) instanceof ListData
-            ? BodyStructureCollection::fromListData($this->bodyStructureData)
-            : new BodyStructureCollection(parts: [BodyStructurePart::fromListData($this->bodyStructureData)]);
+        return $this->bodyStructure ??= BodyStructure::fromListData($this->data->bodyStructure());
     }
 
     /**
@@ -146,7 +159,7 @@ class Message implements Arrayable, JsonSerializable, MessageInterface
      */
     public function hasBodyStructure(): bool
     {
-        return (bool) $this->bodyStructureData;
+        return (bool) $this->data->bodyStructure()?->first();
     }
 
     /**
@@ -155,7 +168,7 @@ class Message implements Arrayable, JsonSerializable, MessageInterface
     public function is(MessageInterface $message): bool
     {
         return $message instanceof self
-            && $this->uid === $message->uid
+            && $this->uid() === $message->uid()
             && $this->folder->is($message->folder);
     }
 
@@ -164,20 +177,32 @@ class Message implements Arrayable, JsonSerializable, MessageInterface
      */
     public function flag(BackedEnum|string $flag, string $operation, bool $expunge = false): void
     {
-        $flag = Str::enum($flag);
-
-        $this->folder->mailbox()
-            ->connection()
-            ->store($flag, $this->uid, mode: $operation);
-
         if ($expunge) {
-            $this->folder->expunge();
+            $this->folder->mailbox()->capabilities()->require('UIDPLUS');
         }
 
-        $this->flags = match ($operation) {
-            '+' => array_unique(array_merge($this->flags, [$flag])),
-            '-' => array_diff($this->flags, [$flag]),
+        $flag = Enum::value($flag);
+
+        $result = $this->folder->connection()->store($this->uid(), $flag, mode: $operation, silent: false);
+
+        if ($data = $result->messages()->first()) {
+            $this->mergeData($data);
+        }
+
+        if ($expunge) {
+            $this->folder->expunge($this->uid());
+        }
+
+        if ($data?->has('FLAGS')) {
+            return;
+        }
+
+        $flags = match ($operation) {
+            '+' => array_unique(array_merge($this->flags(), [$flag])),
+            '-' => array_diff($this->flags(), [$flag]),
         };
+
+        $this->mergeData(new FetchedMessageData(['FLAGS' => $flags]));
     }
 
     /**
@@ -187,17 +212,11 @@ class Message implements Arrayable, JsonSerializable, MessageInterface
     {
         $mailbox = $this->folder->mailbox();
 
-        $capabilities = $mailbox->capabilities();
+        $mailbox->capabilities()->require('UIDPLUS');
 
-        if (! in_array('UIDPLUS', $capabilities)) {
-            throw new ImapCapabilityException(
-                'Unable to copy message. IMAP server does not support UIDPLUS capability'
-            );
-        }
+        $destination = FolderPath::encode($mailbox, $folder);
 
-        $response = $mailbox->connection()->copy($folder, $this->uid);
-
-        return MessageResponseParser::getUidFromCopy($response);
+        return $this->folder->connection()->copy($this->uid(), $destination)->uid();
     }
 
     /**
@@ -209,19 +228,13 @@ class Message implements Arrayable, JsonSerializable, MessageInterface
     {
         $mailbox = $this->folder->mailbox();
 
-        $capabilities = $mailbox->capabilities();
-
         switch (true) {
-            case in_array('MOVE', $capabilities):
-                $response = $mailbox->connection()->move($folder, $this->uid);
+            case $mailbox->capabilities()->isSupported('MOVE'):
+                $destination = FolderPath::encode($mailbox, $folder);
 
-                if ($expunge) {
-                    $this->folder->expunge();
-                }
+                return $this->folder->connection()->move($this->uid(), $destination)->uid();
 
-                return MessageResponseParser::getUidFromCopy($response);
-
-            case in_array('UIDPLUS', $capabilities):
+            case $mailbox->capabilities()->isSupported('UIDPLUS'):
                 $uid = $this->copy($folder);
 
                 $this->delete($expunge);
@@ -381,7 +394,7 @@ class Message implements Arrayable, JsonSerializable, MessageInterface
     {
         if ($fetch && ! $this->hasBody()) {
             if ($part = $this->bodyStructure(fetch: true)?->text()) {
-                return Support\BodyPartDecoder::text($part, $this->bodyPart($part->partNumber()));
+                return BodyPartDecoder::text($part, $this->bodyPart($part->partNumber()));
             }
         }
 
@@ -399,7 +412,7 @@ class Message implements Arrayable, JsonSerializable, MessageInterface
     {
         if ($fetch && ! $this->hasBody()) {
             if ($part = $this->bodyStructure(fetch: true)?->html()) {
-                return Support\BodyPartDecoder::text($part, $this->bodyPart($part->partNumber()));
+                return BodyPartDecoder::text($part, $this->bodyPart($part->partNumber()));
             }
         }
 
@@ -449,25 +462,35 @@ class Message implements Arrayable, JsonSerializable, MessageInterface
     }
 
     /**
-     * Fetch a specific body part by part number.
+     * Fetch a body section, optionally limited to a transfer-encoded byte range.
      */
-    public function bodyPart(string $partNumber, bool $peek = true): ?string
+    public function bodyPart(string $partNumber, bool $peek = true, int $offset = 0, ?int $length = null): ?string
     {
-        $response = $this->folder->mailbox()
-            ->connection()
-            ->bodyPart($partNumber, $this->uid, $peek);
+        $item = MessageData::section($partNumber);
 
-        if ($response->isEmpty()) {
+        if ($length !== null) {
+            $item = $item->partial($offset, $length);
+        } elseif ($offset !== 0) {
+            throw new InvalidArgumentException('A partial fetch requires a length.');
+        }
+
+        if ($length === null && $peek && $this->data->has($item)) {
+            return $this->data->get($item);
+        }
+
+        if (! $peek) {
+            $item = $item->markAsRead();
+        }
+
+        $response = $this->folder->connection()->fetch($this->uid(), $item->toImap());
+
+        if (! $data = $response->messages()->first()) {
             return null;
         }
 
-        $data = $response->first()->tokenAt(3);
+        $this->mergeData($length === null ? $data : $data->only('FLAGS', 'MODSEQ'));
 
-        if (! $data instanceof ListData) {
-            return null;
-        }
-
-        return $data->lookup("[$partNumber]")?->value;
+        return $data->get($item);
     }
 
     /**
@@ -492,11 +515,8 @@ class Message implements Arrayable, JsonSerializable, MessageInterface
     public function toArray(): array
     {
         return [
-            'uid' => $this->uid,
-            'flags' => $this->flags,
-            'head' => $this->head,
-            'body' => $this->body,
-            'size' => $this->size,
+            ...$this->data->toArray(),
+            'UID' => $this->uid(),
         ];
     }
 
@@ -505,10 +525,7 @@ class Message implements Arrayable, JsonSerializable, MessageInterface
      */
     public function __toString(): string
     {
-        return implode("\r\n\r\n", array_filter([
-            rtrim($this->head),
-            ltrim($this->body),
-        ]));
+        return MimeMessage::fromData($this->data);
     }
 
     /**
@@ -528,26 +545,33 @@ class Message implements Arrayable, JsonSerializable, MessageInterface
     }
 
     /**
+     * Merge message data and discard the parsed message if its contents changed.
+     */
+    protected function mergeData(FetchedMessageData $data): void
+    {
+        $merged = MimeMessage::merge($this->data, $data);
+
+        if ($this->message && ! $this->data->hasSameContentAs($merged)) {
+            $this->message = null;
+        }
+
+        $this->data = $merged;
+    }
+
+    /**
      * Fetch the headers from the server.
      */
     protected function fetchHead(): ?string
     {
-        $response = $this->folder
-            ->mailbox()
-            ->connection()
-            ->bodyHeader($this->uid);
+        $response = $this->folder->connection()->fetch($this->uid(), 'BODY.PEEK[HEADER]');
 
-        if ($response->isEmpty()) {
+        if (! $data = $response->messages()->first()) {
             return null;
         }
 
-        $data = $response->first()->tokenAt(3);
+        $this->mergeData($data);
 
-        if (! $data instanceof ListData) {
-            return null;
-        }
-
-        return $data->lookup('[HEADER]')?->value;
+        return $data->get('BODY[HEADER]');
     }
 
     /**
@@ -555,21 +579,14 @@ class Message implements Arrayable, JsonSerializable, MessageInterface
      */
     protected function fetchBodyStructureData(): ?ListData
     {
-        $response = $this->folder
-            ->mailbox()
-            ->connection()
-            ->bodyStructure($this->uid);
+        $response = $this->folder->connection()->fetch($this->uid(), 'BODYSTRUCTURE');
 
-        if ($response->isEmpty()) {
+        if (! $data = $response->messages()->first()) {
             return null;
         }
 
-        $data = $response->first()->tokenAt(3);
+        $this->mergeData($data);
 
-        if (! $data instanceof ListData) {
-            return null;
-        }
-
-        return $data->lookup('BODYSTRUCTURE');
+        return $data->bodyStructure();
     }
 }

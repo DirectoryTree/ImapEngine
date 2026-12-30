@@ -2,7 +2,6 @@
 
 use DirectoryTree\ImapEngine\Attachment;
 use DirectoryTree\ImapEngine\Enums\ImapFlag;
-use DirectoryTree\ImapEngine\Exceptions\RuntimeException;
 use DirectoryTree\ImapEngine\FileMessage;
 
 test('it throws an exception if the message is empty', function () {
@@ -10,6 +9,12 @@ test('it throws an exception if the message is empty', function () {
 
     $message->parse();
 })->throws(RuntimeException::class);
+
+test('it throws an exception when accessing fetched message data', function () {
+    $message = new FileMessage('test');
+
+    $message->data();
+})->throws(BadMethodCallException::class, 'FileMessage does not support fetched message data');
 
 test('it throws exception when uid is called', function () {
     $message = new FileMessage('test');
@@ -489,7 +494,7 @@ test('it can handle multiple levels of forwarded messages with attachments', fun
     expect($attachments)->toHaveCount(2);
 
     // Verify we get attachments from nested messages
-    $filenames = array_map(fn ($attachment) => $attachment->filename(), $attachments);
+    $filenames = array_map(fn (Attachment $attachment) => $attachment->filename(), $attachments);
     expect($filenames)->toContain('deep-file.txt');
     expect($filenames)->toContain('middle-image.jpg');
 });

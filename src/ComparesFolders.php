@@ -9,7 +9,9 @@ trait ComparesFolders
      */
     protected function isSameFolder(FolderInterface $a, FolderInterface $b): bool
     {
-        return $a->path() === $b->path()
-            && $a->mailbox()->fingerprint() === $b->mailbox()->fingerprint();
+        $samePath = $a->path() === $b->path()
+            || (strtoupper($a->path()) === 'INBOX' && strtoupper($b->path()) === 'INBOX');
+
+        return $samePath && $a->mailbox()->fingerprint() === $b->mailbox()->fingerprint();
     }
 }

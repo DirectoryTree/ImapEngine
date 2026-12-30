@@ -2,12 +2,13 @@
 
 namespace DirectoryTree\ImapEngine\Connection;
 
+use DirectoryTree\Imap\Connection\CommandArgumentFormatter;
+use DirectoryTree\Imap\Support\Assert;
+use DirectoryTree\Imap\Support\Str;
 use DirectoryTree\ImapEngine\Connection\Wheres\BasicWhere;
 use DirectoryTree\ImapEngine\Connection\Wheres\NestedWhere;
 use DirectoryTree\ImapEngine\Connection\Wheres\WhereClauseInterface;
 use DirectoryTree\ImapEngine\Enums\ImapSearchKey;
-use DirectoryTree\ImapEngine\Support\Assert;
-use DirectoryTree\ImapEngine\Support\Str;
 
 /**
  * Compile IMAP search conditions into command tokens.
@@ -52,7 +53,7 @@ class ImapSearchGrammar
 
         $last = array_key_last($parts);
 
-        if (is_string($parts[$last] ?? null)) {
+        if ($last !== null && is_string($parts[$last])) {
             $parts[$last] = rtrim($parts[$last], ' ');
         }
 
@@ -71,7 +72,7 @@ class ImapSearchGrammar
         if (! is_null($where->header)) {
             $header = strtoupper($where->header);
 
-            $part .= ' '.(Assert::isAtom($header) ? $header : Str::literal($header));
+            $part .= ' '.(Assert::isAtom($header) ? $header : CommandArgumentFormatter::literal($header));
         }
 
         if ($value instanceof RawQueryValue) {
@@ -88,17 +89,15 @@ class ImapSearchGrammar
             return new CompiledSearch([$part.' '.$value]);
         }
 
-        if ($key instanceof ImapSearchKey && $key->isTextSearch()) {
-            Assert::isValidUtf8($value);
-
-            return new CompiledSearch(
-                [$part.' ', Str::literal($value)],
-                Str::isAscii($value) ? null : 'UTF-8',
-            );
+        if ($key instanceof RawQueryKey || ! $key->isTextSearch()) {
+            Assert::hasNoControlCharacters($value);
         }
 
-        Assert::hasNoControlCharacters($value);
+        Assert::isValidUtf8($value);
 
-        return new CompiledSearch([$part.' "'.Str::toImapUtf7(Str::escape($value)).'"']);
+        return new CompiledSearch(
+            [$part.' ', CommandArgumentFormatter::literal($value)],
+            Str::isAscii($value) ? null : 'UTF-8',
+        );
     }
 }
