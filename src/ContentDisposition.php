@@ -40,7 +40,7 @@ class ContentDisposition implements Arrayable, JsonSerializable
                 continue;
             }
 
-            if (! $type = ContentDispositionType::tryFrom(strtolower($innerTokens[0]->value))) {
+            if (! $type = ContentDispositionType::tryFrom(strtolower($innerTokens[0]->value()))) {
                 continue;
             }
 

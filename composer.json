@@ -20,7 +20,7 @@
         "php": "^8.2",
         "php-64bit": "*",
         "ext-iconv": "*",
-        "directorytree/imap": "^2.1.1",
+        "directorytree/imap": "^2.4.0",
         "psr/http-message": "^1.1|^2.0",
         "symfony/mime": ">=6.0",
         "nesbot/carbon": ">=2.0",

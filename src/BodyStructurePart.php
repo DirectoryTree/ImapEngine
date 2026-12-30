@@ -325,7 +325,7 @@ class BodyStructurePart implements Arrayable, JsonSerializable
     {
         $token = $data->tokenAt($index);
 
-        return $token instanceof Token && ! $token instanceof Nil ? $token->value : null;
+        return $token instanceof Token && ! $token instanceof Nil ? $token->value() : null;
     }
 
     /**

@@ -210,9 +210,9 @@ class Folder implements Arrayable, FolderInterface, JsonSerializable
             $tokens = $response->tokenAt(3)->tokens();
 
             for ($i = 0; $i + 2 < count($tokens); $i += 3) {
-                $values[$resource->value][$tokens[$i]->value] = [
-                    'usage' => (int) $tokens[$i + 1]->value,
-                    'limit' => (int) $tokens[$i + 2]->value,
+                $values[$resource->value()][$tokens[$i]->value()] = [
+                    'usage' => (int) $tokens[$i + 1]->value(),
+                    'limit' => (int) $tokens[$i + 2]->value(),
                 ];
             }
         }

@@ -84,9 +84,9 @@ class FolderRepository implements FolderRepositoryInterface
         return collect($responses->untagged('LIST'))->map(
             fn (UntaggedResponse $response): Folder => new Folder(
                 mailbox: $this->mailbox,
-                path: FolderPath::decode($this->mailbox, $response->tokenAt(4)->value),
+                path: FolderPath::decode($this->mailbox, $response->tokenAt(4)->value()),
                 attributes: $response->tokenAt(2)->values(),
-                delimiter: $response->tokenAt(3)->value,
+                delimiter: $response->tokenAt(3)->value(),
             )
         )->pipeInto(FolderCollection::class);
     }
