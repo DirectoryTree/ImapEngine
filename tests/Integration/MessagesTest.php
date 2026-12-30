@@ -102,6 +102,18 @@ test('it reads nested message parts without downloading the entire body', functi
     expect($message->hasBody())->toBeFalse();
 });
 
+test('it parses a message fetched with only the complete body section', function (): void {
+    $folder = folder();
+    $uid = $folder->messages()->append("Subject: Report\r\n\r\nMeeting at noon")->uid();
+    $section = MessageData::section('');
+
+    $message = $folder->messages()->only($section)->findOrFail($uid);
+
+    expect($message->subject())->toBe('Report')
+        ->and($message->text())->toStartWith('Meeting at noon')
+        ->and((string) $message)->toBe($message->data()->get($section));
+});
+
 test('it fetches partial body sections and hydrates partial query data', function (): void {
     $folder = folder();
     $uid = $folder->messages()->append(

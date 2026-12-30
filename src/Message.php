@@ -45,6 +45,8 @@ class Message implements Arrayable, JsonSerializable, MessageInterface
         if ($data->uid() === null) {
             throw new LogicException('The message UID was not fetched.');
         }
+
+        $this->data = MimeMessage::withSections($data);
     }
 
     /**
@@ -547,7 +549,7 @@ class Message implements Arrayable, JsonSerializable, MessageInterface
      */
     protected function mergeData(FetchedMessageData $data): void
     {
-        $merged = $this->data->merge($data);
+        $merged = MimeMessage::merge($this->data, $data);
 
         if ($this->message && ! $this->data->hasSameContentAs($merged)) {
             $this->message = null;

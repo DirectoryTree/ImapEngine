@@ -53,6 +53,26 @@ test('raw messages split at the first blank line and preserve the original bytes
     expect($message->size())->toBe(strlen($headers.$body));
 })->with(["\r\n", "\n"]);
 
+test('a fake keeps the complete message in sync with changes to individual sections', function (): void {
+    $raw = "Subject: Monday\r\n\r\nMorning";
+    $message = FakeMessage::make(7)->with(MessageData::section(''), $raw);
+
+    expect($message->subject())->toBe('Monday');
+    expect($message->text())->toBe('Morning');
+    expect($message->size())->toBe(strlen($raw));
+
+    $message->withBody('Afternoon');
+
+    expect($message->bodyPart(''))->toBe("Subject: Monday\r\n\r\nAfternoon");
+    expect($message->text())->toBe('Afternoon');
+
+    $message->withBodyPart('', 'Subject: Tuesday');
+
+    expect($message->subject())->toBe('Tuesday');
+    expect($message->data()->body())->toBe('');
+    expect((string) $message)->toBe('Subject: Tuesday');
+});
+
 test('a header-only fixture omits unconfigured fetch items', function (): void {
     $message = FakeMessage::fromRaw(7, 'Subject: Monday');
 

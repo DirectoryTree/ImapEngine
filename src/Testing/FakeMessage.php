@@ -62,20 +62,11 @@ class FakeMessage implements MessageInterface
     {
         $message = static::make($uid);
 
-        if ($contents === '') {
-            return $message;
+        if ($contents !== '') {
+            $message->mergeData(MimeMessage::split($contents));
         }
 
-        // BODY[HEADER] includes the blank line separating the headers from the body.
-        $parts = preg_split('/^(\r?\n)/m', $contents, 2, PREG_SPLIT_DELIM_CAPTURE);
-
-        if (count($parts) === 1) {
-            return $message->withHeaders($contents);
-        }
-
-        [$headers, $separator, $body] = $parts;
-
-        return $message->withHeaders($headers.$separator)->withBody($body);
+        return $message;
     }
 
     /**
@@ -289,7 +280,7 @@ class FakeMessage implements MessageInterface
     protected function mergeData(array $attributes): void
     {
         $previous = $this->data;
-        $this->data = $previous->merge($attributes);
+        $this->data = MimeMessage::merge($previous, new FetchedMessageData($attributes));
 
         $contentChanged = ! $this->data->hasSameContentAs($previous);
 

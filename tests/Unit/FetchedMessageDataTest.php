@@ -124,6 +124,48 @@ test('queried body sections reach messages and are reused only for peeking', fun
     $stream->assertWritten('TAG5 UID FETCH 7 (BODY[1.2])');
 });
 
+test('a complete message exposes its original bytes, headers and text', function (string $newline): void {
+    $headers = "Subject: Report{$newline}{$newline}";
+    $body = "First paragraph{$newline}{$newline}Second paragraph";
+    $raw = $headers.$body;
+    $message = new Message(new Folder(new Mailbox, 'INBOX'), new FetchedMessageData([
+        'UID' => 7,
+        'BODY[]' => $raw,
+    ]));
+
+    expect((string) $message)->toBe($raw)
+        ->and($message->bodyPart(''))->toBe($raw)
+        ->and($message->head(fetch: true))->toBe($headers)
+        ->and($message->body())->toBe($body)
+        ->and($message->subject())->toBe('Report')
+        ->and($message->text())->toBe($body);
+})->with(["\r\n", "\n"]);
+
+test('fetching a complete message refreshes previously parsed sections', function (): void {
+    $raw = "Subject: Updated\r\n\r\nMeeting at noon";
+    $connection = ImapConnection::fake([
+        '* OK [CAPABILITY IMAP4rev1] Welcome', 'TAG1 OK Logged in',
+        'TAG2 OK SELECT completed',
+        '* 1 FETCH (UID 7 BODY[] {'.strlen($raw).'}',
+        $raw.')',
+        'TAG3 OK FETCH completed',
+    ]);
+    $mailbox = Mailbox::make();
+    $mailbox->connect($connection);
+    $message = new Message(new Folder($mailbox, 'INBOX'), new FetchedMessageData([
+        'UID' => 7,
+        'BODY[HEADER]' => 'Subject: Original',
+        'BODY[]<0>' => 'Subject: Up',
+    ]));
+
+    expect($message->subject())->toBe('Original');
+    expect($message->bodyPart(''))->toBe($raw);
+    expect($message->subject())->toBe('Updated');
+    expect($message->text())->toBe('Meeting at noon');
+    expect($message->data()->get('BODY[]<0>'))->toBe('Subject: Up');
+    $connection->disconnect();
+});
+
 test('partial body sections are not treated as complete cached parts', function () {
     $stream = new FakeStream;
     $stream->open();
