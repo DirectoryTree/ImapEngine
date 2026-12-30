@@ -28,11 +28,11 @@ class FakeFolder implements FolderInterface
     protected array $vanished = [];
 
     /**
-     * The mailbox events to deliver while idling.
+     * The events to deliver after the initial folder selection.
      *
      * @var EventInterface[]
      */
-    protected array $idleEvents = [];
+    protected array $events = [];
 
     /**
      * The next UID assigned to an appended message.
@@ -138,7 +138,7 @@ class FakeFolder implements FolderInterface
 
         $selection = new FolderSelected($this->path, $this->select(true, ...$options));
 
-        foreach ([$selection, ...$this->idleEvents] as $event) {
+        foreach ([$selection, ...$this->events] as $event) {
             if ($callback($event) === false) {
                 break;
             }
@@ -301,9 +301,9 @@ class FakeFolder implements FolderInterface
      *
      * @param  EventInterface[]  $events
      */
-    public function setIdleEvents(array $events): FakeFolder
+    public function setEvents(array $events): FakeFolder
     {
-        $this->idleEvents = $events;
+        $this->events = $events;
 
         return $this;
     }

@@ -152,7 +152,7 @@ test('fake folder event callbacks can query messages explicitly', function () {
     $event = new MessagesExist('INBOX', new UntaggedResponse([
         new Atom('*'), new Number('10'), new Atom('EXISTS'),
     ]));
-    $folder = (new FakeFolder('INBOX', messages: new MessageCollection([$message])))->setIdleEvents([$event]);
+    $folder = (new FakeFolder('INBOX', messages: new MessageCollection([$message])))->setEvents([$event]);
     $received = [];
 
     $folder->events(function (EventInterface $event) use ($folder, &$received) {
@@ -172,7 +172,7 @@ test('fake folder event callbacks can query messages explicitly', function () {
 });
 
 test('fake folders deliver supplied events and stop when requested', function () {
-    $folder = (new FakeFolder('INBOX'))->setIdleEvents([
+    $folder = (new FakeFolder('INBOX'))->setEvents([
         $first = new FolderSelected('INBOX', new SelectionResult(uidNext: 2)),
         new FolderSelected('INBOX', new SelectionResult(uidNext: 3)),
     ]);

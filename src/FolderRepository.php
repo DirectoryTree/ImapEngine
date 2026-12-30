@@ -13,7 +13,7 @@ class FolderRepository implements FolderRepositoryInterface
      *
      * @var array<string, string>
      */
-    protected array $dataItems = [];
+    protected array $items = [];
 
     /**
      * Constructor.
@@ -28,7 +28,7 @@ class FolderRepository implements FolderRepositoryInterface
     public function with(FolderData ...$items): static
     {
         foreach ($items as $item) {
-            $this->dataItems[$item->value] = $item->value;
+            $this->items[$item->value] = $item->value;
         }
 
         return $this;
@@ -78,7 +78,7 @@ class FolderRepository implements FolderRepositoryInterface
         $responses = $this->mailbox->connection()->list(
             FolderPath::encode($this->mailbox, $reference ?? ''),
             FolderPath::encode($this->mailbox, $match ?? '*'),
-            return: $this->dataItems,
+            return: $this->items,
         );
 
         return collect($responses->untagged('LIST'))->map(
