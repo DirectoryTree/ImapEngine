@@ -42,7 +42,7 @@ jobs:
               uses: actions/checkout@v4
 
             - name: Start IMAP server
-              run: docker compose up -d ${{ matrix.server }}
+              run: docker compose up -d --wait ${{ matrix.server }}
 
             - name: Cache dependencies
               uses: actions/cache@v4
@@ -58,9 +58,6 @@ jobs:
             - name: Install dependencies
               run: |
                   composer update --${{ matrix.dependency-version }} --prefer-dist --no-interaction
-
-            - name: Wait for IMAP server
-              run: php tests/wait-for-mailbox.php
 
             - name: Execute tests
               run: vendor/bin/pest --testsuite Integration

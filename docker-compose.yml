@@ -5,6 +5,11 @@ services:
             - GREENMAIL_OPTS=-Dgreenmail.setup.test.all -Dgreenmail.hostname=0.0.0.0 -Dgreenmail.auth.disabled -Dgreenmail.verbose
         ports:
             - "127.0.0.1:3993:3993"
+        healthcheck:
+            test: ["CMD", "openssl", "s_client", "-brief", "-connect", "127.0.0.1:3993"]
+            interval: 1s
+            timeout: 5s
+            retries: 15
 
     dovecot:
         image: dovecot/dovecot:2.4.3
@@ -12,3 +17,8 @@ services:
             USER_PASSWORD: password
         ports:
             - "127.0.0.1:4993:31993"
+        healthcheck:
+            test: ["CMD", "doveadm", "service", "status", "imap-login"]
+            interval: 1s
+            timeout: 5s
+            retries: 15
