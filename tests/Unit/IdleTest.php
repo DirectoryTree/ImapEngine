@@ -5,7 +5,9 @@ use DirectoryTree\Imap\Connection\Responses\UntaggedResponse;
 use DirectoryTree\Imap\Connection\Streams\FakeStream;
 use DirectoryTree\Imap\Connection\Tokens\Atom;
 use DirectoryTree\Imap\Connection\Tokens\Number;
+use DirectoryTree\Imap\Exceptions\ImapCommandException;
 use DirectoryTree\Imap\Exceptions\ImapConnectionClosedException;
+use DirectoryTree\Imap\Exceptions\ImapConnectionTimedOutException;
 use DirectoryTree\Imap\SelectionResult;
 use DirectoryTree\ImapEngine\Idle;
 use DirectoryTree\ImapEngine\Idle\Events\FolderSelected;
@@ -168,6 +170,61 @@ test('idle retries a lost application connection and respects uid validity', fun
     'lost during fetch' => [['* OK [UIDVALIDITY 1]', 'TAG2 OK SELECT completed', 'TAG3 OK NOOP completed', '* SEARCH 7', 'TAG4 OK SEARCH completed'], 1, [7]],
     'changed uid validity' => [[], 2, []],
 ]);
+
+test('idle resumes the pending arrival when the first reconnect fails', function (): void {
+    $first = (new FakeStream)->disconnectWhenEmpty()->feed([
+        '* PREAUTH [CAPABILITY IMAP4rev1] Ready',
+    ]);
+    $failed = (new FakeStream)->disconnectWhenEmpty();
+    $recovered = ImapConnection::fake([
+        '* PREAUTH [CAPABILITY IMAP4rev1] Ready',
+        '* OK [UIDVALIDITY 1]', '* OK [UIDNEXT 8]', 'TAG1 OK SELECT completed',
+        'TAG2 OK NOOP completed',
+        '* SEARCH 7', 'TAG3 OK SEARCH completed',
+        '* 1 FETCH (UID 7 FLAGS ())', 'TAG4 OK FETCH completed',
+    ]);
+    $mailbox = new ScriptedMailbox(new ImapConnection($first), new ImapConnection($failed), $recovered);
+    $folder = new ScriptedFolder($mailbox, 'INBOX', [
+        new FolderSelected('INBOX', new SelectionResult(uidValidity: 1, uidNext: 7)),
+        new MessagesExist('INBOX', new UntaggedResponse([
+            new Atom('*'), new Number('1'), new Atom('EXISTS'),
+        ])),
+    ]);
+    $received = [];
+
+    $folder->idle(function (MessageInterface $message) use (&$received): void {
+        $received[] = $message->uid();
+    });
+
+    expect($received)->toBe([7]);
+    $recovered->stream()->assertWritten('TAG3 UID SEARCH UID 7:*');
+    $recovered->disconnect();
+});
+
+test('idle propagates the last connection failure when both reconnect attempts fail', function (): void {
+    $mailbox = new ScriptedMailbox(
+        new ImapConnection((new FakeStream)->disconnectWhenEmpty()->feed('* PREAUTH [CAPABILITY IMAP4rev1] Ready')),
+        ImapConnection::fake(['* BYE Restarting']),
+        new ImapConnection((new FakeStream)->timeoutWhenEmpty()),
+    );
+    $folder = new ScriptedFolder($mailbox, 'INBOX', [
+        new FolderSelected('INBOX', new SelectionResult(uidValidity: 1)),
+    ]);
+
+    $folder->idle(fn (MessageInterface $message): bool => false);
+})->throws(ImapConnectionTimedOutException::class);
+
+test('idle does not retry rejected credentials when reconnecting', function (): void {
+    $mailbox = new ScriptedMailbox(
+        new ImapConnection((new FakeStream)->disconnectWhenEmpty()->feed('* PREAUTH [CAPABILITY IMAP4rev1] Ready')),
+        ImapConnection::fake(['* OK [CAPABILITY IMAP4rev1] Ready', 'TAG1 NO Invalid credentials']),
+    );
+    $folder = new ScriptedFolder($mailbox, 'INBOX', [
+        new FolderSelected('INBOX', new SelectionResult(uidValidity: 1)),
+    ]);
+
+    $folder->idle(fn (MessageInterface $message): bool => false);
+})->throws(ImapCommandException::class);
 
 test('idle retries a failed delivery but resumes after a callback returns false', function (): void {
     $connection = ImapConnection::fake([

@@ -3,6 +3,7 @@
 namespace DirectoryTree\ImapEngine;
 
 use DirectoryTree\Imap\Exceptions\ImapConnectionClosedException;
+use DirectoryTree\Imap\Exceptions\ImapConnectionException;
 use DirectoryTree\Imap\Selection\OptionInterface;
 use DirectoryTree\ImapEngine\Idle\Events\EventInterface;
 use DirectoryTree\ImapEngine\Idle\Events\FolderSelected;
@@ -47,9 +48,25 @@ class Idle
         try {
             yield from $this->fetch($event, $query);
         } catch (ImapConnectionClosedException) {
-            $this->folder->mailbox()->reconnect();
+            $this->reconnect();
 
             yield from $this->fetch($event, $query);
+        }
+    }
+
+    /**
+     * Reconnect the application mailbox, retrying once after a connection failure.
+     */
+    protected function reconnect(): void
+    {
+        $mailbox = $this->folder->mailbox();
+
+        try {
+            $mailbox->reconnect();
+        } catch (ImapConnectionException) {
+            sleep(1);
+
+            $mailbox->reconnect();
         }
     }
 
